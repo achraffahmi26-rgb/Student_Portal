@@ -1,2 +1,35 @@
+# Dependencies
+node_modules/
 
-frontend/src/assets/Student-Portfolio-new.zip
+# Build
+dist/
+build/
+.vite/
+coverage/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local database
+*.db
+*.sqlite
+*.sqlite3
+*.db-shm
+*.db-wal
+
+# Logs / temp
+logs/
+*.log
+tmp/
+*.tmp
+*.bak
+*.swp
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/

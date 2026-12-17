@@ -1,51 +1,29 @@
-import React from 'react';
+import { useId } from 'react';
 
-const FormField = ({ label, type = 'text', value, onChange, placeholder, options, rows, required, step, min, max }) => {
-  const baseClass = 'w-full p-2.5 bg-white border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-[#003366] transition-all';
-
-  const renderInput = () => {
-    if (type === 'select') {
-      return (
-        <select required={required} className={baseClass} value={value} onChange={onChange}>
-          {options?.map((opt) => (
-            <option key={opt.value} value={opt.value}>{opt.label}</option>
-          ))}
-        </select>
-      );
-    }
-
-    if (type === 'textarea') {
-      return (
-        <textarea
-          required={required}
-          className={baseClass}
-          rows={rows || 3}
-          value={value}
-          onChange={onChange}
-          placeholder={placeholder}
-        />
-      );
-    }
-
-    return (
-      <input
-        type={type}
-        required={required}
-        step={step}
-        min={min}
-        max={max}
-        className={baseClass}
-        value={value}
-        onChange={onChange}
-        placeholder={placeholder}
-      />
-    );
-  };
+/** Labelled form control; the label is properly associated for a11y. */
+const FormField = ({ label, type = 'text', value, onChange, placeholder, options, rows, required, step, min, max, autoComplete }) => {
+  const id = useId();
+  const common = { id, required, value, onChange, className: 'input', autoComplete };
 
   return (
     <div>
-      <label className="block text-xs font-bold text-gray-500 uppercase mb-1">{label}</label>
-      {renderInput()}
+      <label htmlFor={id} className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-muted">
+        {label}
+        {required && <span className="ml-1 text-accent" aria-hidden>*</span>}
+      </label>
+      {type === 'select' ? (
+        <select {...common}>
+          {options?.map((opt) => (
+            <option key={opt.value} value={opt.value} disabled={opt.disabled}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      ) : type === 'textarea' ? (
+        <textarea {...common} rows={rows || 3} placeholder={placeholder} />
+      ) : (
+        <input {...common} type={type} step={step} min={min} max={max} placeholder={placeholder} />
+      )}
     </div>
   );
 };

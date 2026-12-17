@@ -8,8 +8,8 @@ const { getStudentAbsences, getAllAbsences, addAbsence, updateAbsence } = requir
 router.get('/my-absences', authMiddleware, roleCheck(['student']), getStudentAbsences);
 
 // Professor routes
-router.get('/', authMiddleware, roleCheck(['professor']), getAllAbsences);
-router.post('/', authMiddleware, roleCheck(['professor']), addAbsence);
-router.put('/:id', authMiddleware, roleCheck(['professor']), updateAbsence);
+router.get('/', authMiddleware, roleCheck(['professor', 'admin']), getAllAbsences);
+router.post('/', authMiddleware, roleCheck(['professor', 'admin']), addAbsence);
+router.put('/:id', authMiddleware, roleCheck(['professor', 'admin']), updateAbsence);
 
 module.exports = router;

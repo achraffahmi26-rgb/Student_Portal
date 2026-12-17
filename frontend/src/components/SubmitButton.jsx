@@ -1,14 +1,14 @@
-import React from 'react';
-
-const SubmitButton = ({ label, icon, bgColor = 'bg-[#003366]', hoverColor = 'hover:bg-blue-900' }) => {
-  return (
-    <button
-      type="submit"
-      className={`w-full ${bgColor} text-white py-3 rounded-lg font-bold ${hoverColor} transition-all mt-2 flex items-center justify-center gap-2 shadow-lg hover:shadow-xl active:scale-95`}
-    >
-      {icon} {label}
-    </button>
-  );
+const variants = {
+  primary: 'btn-primary',
+  accent: 'btn-accent',
+  danger: 'inline-flex w-full items-center justify-center gap-2 rounded-xl bg-red-700 px-4 py-2.5 text-sm font-semibold text-white shadow-card transition hover:bg-red-800 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50',
 };
+
+const SubmitButton = ({ label, icon, variant = 'primary', disabled = false }) => (
+  <button type="submit" disabled={disabled} className={`${variants[variant] || variants.primary} w-full`}>
+    {icon}
+    {label}
+  </button>
+);
 
 export default SubmitButton;

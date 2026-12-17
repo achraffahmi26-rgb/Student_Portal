@@ -1,12 +1,13 @@
 const { User } = require('../models');
-const bcrypt = require('bcryptjs');
-
-const isNonEmptyString = (value) => typeof value === 'string' && value.trim().length > 0;
-
-const validateEmail = (email) => {
-  if (!isNonEmptyString(email)) return false;
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-};
+const {
+  isNonEmptyString,
+  normalizeEmail,
+  isValidEmail,
+  isValidPassword,
+  toPositiveInt,
+  sendSequelizeClientError,
+  publicUser
+} = require('../utils/validation');
 
 const listStudents = async (req, res) => {
   try {
@@ -16,10 +17,7 @@ const listStudents = async (req, res) => {
       order: [['full_name', 'ASC']]
     });
 
-    return res.status(200).json({
-      success: true,
-      data: students
-    });
+    return res.status(200).json({ success: true, data: students });
   } catch (error) {
     console.error('listStudents error:', error);
     return res.status(500).json({
@@ -29,48 +27,42 @@ const listStudents = async (req, res) => {
   }
 };
 
+// Plain passwords are passed to the model, whose hook hashes them once.
+// (Pre-hashing here used to double-hash and break student logins.)
 const createStudent = async (req, res) => {
   try {
-    const { full_name, email, password } = req.body;
+    const { full_name, email, password } = req.body || {};
 
     if (!isNonEmptyString(full_name) || full_name.trim().length < 2) {
       return res.status(400).json({ success: false, message: 'full_name is required (min 2 chars).' });
     }
-
-    if (!validateEmail(email)) {
+    if (!isValidEmail(email)) {
       return res.status(400).json({ success: false, message: 'Valid email is required.' });
     }
-
-    if (!isNonEmptyString(password) || password.length < 6) {
-      return res.status(400).json({ success: false, message: 'password is required (min 6 chars).' });
+    if (!isValidPassword(password)) {
+      return res.status(400).json({ success: false, message: 'password is required (8-100 chars).' });
     }
 
-    const existing = await User.findOne({ where: { email } });
+    const normalizedEmail = normalizeEmail(email);
+    const existing = await User.findOne({ where: { email: normalizedEmail } });
     if (existing) {
       return res.status(409).json({ success: false, message: 'User with this email already exists.' });
     }
 
-    // Hash password explicitly
-    const hashedPassword = await bcrypt.hash(password, 10);
-
     const student = await User.create({
       full_name: full_name.trim(),
-      email: email.trim().toLowerCase(),
-      password: hashedPassword,
+      email: normalizedEmail,
+      password,
       role: 'student'
     });
 
     return res.status(201).json({
       success: true,
       message: 'Student created successfully.',
-      data: {
-        id: student.id,
-        full_name: student.full_name,
-        email: student.email,
-        role: student.role
-      }
+      data: publicUser(student)
     });
   } catch (error) {
+    if (sendSequelizeClientError(res, error)) return undefined;
     console.error('createStudent error:', error);
     return res.status(500).json({
       success: false,
@@ -81,8 +73,11 @@ const createStudent = async (req, res) => {
 
 const updateStudent = async (req, res) => {
   try {
-    const { id } = req.params;
-    const { full_name, email, password } = req.body;
+    const id = toPositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ success: false, message: 'Invalid student id.' });
+    }
+    const { full_name, email, password } = req.body || {};
 
     const student = await User.findByPk(id);
     if (!student || student.role !== 'student') {
@@ -99,11 +94,10 @@ const updateStudent = async (req, res) => {
     }
 
     if (email !== undefined) {
-      if (!validateEmail(email)) {
+      if (!isValidEmail(email)) {
         return res.status(400).json({ success: false, message: 'Valid email is required.' });
       }
-
-      const normalizedEmail = email.trim().toLowerCase();
+      const normalizedEmail = normalizeEmail(email);
       const existing = await User.findOne({ where: { email: normalizedEmail } });
       if (existing && existing.id !== student.id) {
         return res.status(409).json({ success: false, message: 'User with this email already exists.' });
@@ -112,11 +106,10 @@ const updateStudent = async (req, res) => {
     }
 
     if (password !== undefined) {
-      if (!isNonEmptyString(password) || password.length < 6) {
-        return res.status(400).json({ success: false, message: 'password must be at least 6 chars.' });
+      if (!isValidPassword(password)) {
+        return res.status(400).json({ success: false, message: 'password must be 8-100 chars.' });
       }
-      // Hash password explicitly before updating
-      updatePayload.password = await bcrypt.hash(password, 10);
+      updatePayload.password = password;
     }
 
     if (Object.keys(updatePayload).length === 0) {
@@ -128,14 +121,10 @@ const updateStudent = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: 'Student updated successfully.',
-      data: {
-        id: student.id,
-        full_name: student.full_name,
-        email: student.email,
-        role: student.role
-      }
+      data: publicUser(student)
     });
   } catch (error) {
+    if (sendSequelizeClientError(res, error)) return undefined;
     console.error('updateStudent error:', error);
     return res.status(500).json({
       success: false,
@@ -146,7 +135,10 @@ const updateStudent = async (req, res) => {
 
 const deleteStudent = async (req, res) => {
   try {
-    const { id } = req.params;
+    const id = toPositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ success: false, message: 'Invalid student id.' });
+    }
 
     const student = await User.findByPk(id);
     if (!student || student.role !== 'student') {
@@ -160,6 +152,7 @@ const deleteStudent = async (req, res) => {
       message: 'Student deleted successfully.'
     });
   } catch (error) {
+    if (sendSequelizeClientError(res, error)) return undefined;
     console.error('deleteStudent error:', error);
     return res.status(500).json({
       success: false,

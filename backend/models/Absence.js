@@ -45,7 +45,10 @@ const Absence = sequelize.define('Absence', {
     allowNull: true
   }
 }, {
-  timestamps: true
+  timestamps: true,
+  indexes: [
+    { unique: true, fields: ['student_id', 'module_id', 'date'] }
+  ]
 });
 
 module.exports = Absence;

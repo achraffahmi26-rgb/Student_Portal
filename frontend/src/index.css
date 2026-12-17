@@ -1,3 +1,104 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-cream text-ink font-sans antialiased;
+  }
+
+  ::selection {
+    background: #D73F16;
+    color: #fff;
+  }
+
+  /* Visible keyboard focus everywhere, in the accent colour. */
+  :focus-visible {
+    outline: 2px solid #D73F16;
+    outline-offset: 2px;
+  }
+
+  /* Slim, theme-tinted scrollbars for the app shell and tables. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(87, 87, 86, 0.35) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: rgba(87, 87, 86, 0.3);
+    border-radius: 999px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .card {
+    @apply bg-paper rounded-3xl border border-primary-900/10 shadow-card;
+  }
+  .input {
+    @apply w-full rounded-xl border border-primary-900/15 bg-white px-3.5 py-2.5 text-sm text-ink
+      placeholder:text-muted/60 outline-none transition
+      focus:border-primary-600 focus:ring-2 focus:ring-primary-600/25;
+  }
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5
+      text-sm font-semibold text-cream shadow-card transition
+      hover:bg-primary-800 active:scale-[0.98]
+      disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-accent {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5
+      text-sm font-semibold text-white shadow-card transition
+      hover:bg-accent-dark active:scale-[0.98]
+      disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-primary-900/15
+      bg-white px-4 py-2.5 text-sm font-semibold text-primary transition
+      hover:bg-primary-50 active:scale-[0.98]
+      disabled:cursor-not-allowed disabled:opacity-50;
+  }
+}
+
+/* Print / export PDF (Calendrier): only the timetable, colours preserved. */
+@media print {
+  aside,
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #fff;
+  }
+  main {
+    overflow: visible !important;
+  }
+  .print-area {
+    border: none;
+    box-shadow: none;
+    border-radius: 0;
+  }
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  @page {
+    size: landscape;
+    margin: 12mm;
+  }
+}

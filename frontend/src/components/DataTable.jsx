@@ -1,46 +1,48 @@
-import React from 'react';
-
-const DataTable = ({ headers, rows, emptyMessage = 'Aucune donnée disponible' }) => {
-  return (
-    <div className="overflow-x-auto">
-      <table className="min-w-full border-collapse">
-        <thead className="sticky top-0 z-20">
-          <tr className="bg-[#003366] text-white">
-            {headers.map((header, index) => (
-              <th
-                key={index}
-                className={`border border-gray-300 px-4 py-3 font-semibold ${header.align === 'center' ? 'text-center' : 'text-left'}`}
-              >
-                {header.label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.length > 0 ? (
-            rows.map((row, rowIndex) => (
-              <tr key={rowIndex} className="hover:bg-gray-50">
-                {row.cells.map((cell, cellIndex) => (
-                  <td
-                    key={cellIndex}
-                    className={`border border-gray-300 px-4 py-2 ${cell.align === 'center' ? 'text-center' : ''}`}
-                  >
-                    {cell.content}
-                  </td>
-                ))}
-              </tr>
-            ))
-          ) : (
-            <tr>
-              <td colSpan={headers.length} className="border border-gray-300 px-4 py-8 text-center text-gray-500">
-                {emptyMessage}
-              </td>
+const DataTable = ({ headers, rows, emptyMessage = 'Aucune donnée disponible', caption }) => (
+  <div className="overflow-x-auto rounded-2xl border border-primary-900/10">
+    <table className="min-w-full border-collapse bg-white text-sm">
+      {caption && <caption className="sr-only">{caption}</caption>}
+      <thead>
+        <tr className="bg-primary text-left text-cream">
+          {headers.map((header, index) => (
+            <th
+              key={index}
+              scope="col"
+              className={`px-4 py-3 text-xs font-bold uppercase tracking-wider ${
+                header.align === 'center' ? 'text-center' : header.align === 'right' ? 'text-right' : ''
+              }`}
+            >
+              {header.label}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-primary-900/5">
+        {rows.length > 0 ? (
+          rows.map((row, rowIndex) => (
+            <tr key={row.key ?? rowIndex} className="transition hover:bg-primary-50/70">
+              {row.cells.map((cell, cellIndex) => (
+                <td
+                  key={cellIndex}
+                  className={`px-4 py-3 text-ink ${
+                    cell.align === 'center' ? 'text-center' : cell.align === 'right' ? 'text-right' : ''
+                  }`}
+                >
+                  {cell.content}
+                </td>
+              ))}
             </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
-  );
-};
+          ))
+        ) : (
+          <tr>
+            <td colSpan={headers.length} className="px-4 py-10 text-center text-muted">
+              {emptyMessage}
+            </td>
+          </tr>
+        )}
+      </tbody>
+    </table>
+  </div>
+);
 
 export default DataTable;

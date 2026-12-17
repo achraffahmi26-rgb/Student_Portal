@@ -1,161 +1,166 @@
 require('dotenv').config();
-const { sequelize, User, Module, Grade, Absence, Schedule } = require('../models');
+const {
+  sequelize, User, Module, Grade, Absence, Schedule, Announcement
+} = require('../models');
 
-const seedDatabase = async () => {
-  try {
-    // Connect to database
-    await sequelize.query('SET FOREIGN_KEY_CHECKS = 0');
-    await sequelize.sync({ force: true });
-    await sequelize.query('SET FOREIGN_KEY_CHECKS = 1');
-    console.log('Database synchronized successfully.');
+// Idempotent demo seed: safe to run repeatedly, never drops tables.
+// Demo passwords can be overridden with DEMO_ADMIN_PASSWORD /
+// DEMO_PROFESSOR_PASSWORD / DEMO_STUDENT_PASSWORD. Refuses to run in
+// production unless ALLOW_DEMO_SEED=true is set explicitly.
+// SEED_FORCE=true (non-production only) drops and recreates all tables.
+const DEMO_USERS = [
+  {
+    full_name: 'Demo Admin',
+    email: 'admin@emsi.ma',
+    password: process.env.DEMO_ADMIN_PASSWORD || 'admin12345',
+    role: 'admin'
+  },
+  {
+    full_name: 'Dr. Fatima Zahra',
+    email: 'professor@emsi.ma',
+    password: process.env.DEMO_PROFESSOR_PASSWORD || 'professor123',
+    role: 'professor'
+  },
+  {
+    full_name: 'Ahmed Mohammed',
+    email: 'student@emsi.ma',
+    password: process.env.DEMO_STUDENT_PASSWORD || 'student123',
+    role: 'student'
+  }
+];
 
-    // Create users
-    const student = await User.create({
-      full_name: 'Ahmed Mohammed',
-      email: 'student@emsi.ma',
-      password: 'student123',
-      role: 'student'
+const DEMO_MODULES = [
+  { code: 'M101', name: 'Mathematics', coefficient: 3.0 },
+  { code: 'P101', name: 'Physics', coefficient: 2.5 },
+  { code: 'C101', name: 'Computer Science', coefficient: 3.5 },
+  { code: 'E101', name: 'Electronics', coefficient: 2.0 },
+  { code: 'L101', name: 'French Language', coefficient: 1.5 }
+];
+
+// Deterministic marks so demo averages are stable between runs.
+const DEMO_MARKS = [
+  { cc: 14, exam: 15 },
+  { cc: 12, exam: 13 },
+  { cc: 16, exam: 17 },
+  { cc: 11, exam: 12 },
+  { cc: 15, exam: 14 }
+];
+
+async function seedDemo({ force = false } = {}) {
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DEMO_SEED !== 'true') {
+    throw new Error('Refusing to seed demo data in production (set ALLOW_DEMO_SEED=true to override).');
+  }
+
+  await sequelize.sync({ force });
+
+  const users = {};
+  for (const demoUser of DEMO_USERS) {
+    const [user] = await User.findOrCreate({
+      where: { email: demoUser.email },
+      defaults: demoUser
     });
+    users[demoUser.role] = user;
+  }
+  const { student, professor } = users;
 
-    const professor = await User.create({
-      full_name: 'Dr. Fatima Zahra',
-      email: 'professor@emsi.ma',
-      password: 'professor123',
-      role: 'professor'
+  const modules = [];
+  for (const demoModule of DEMO_MODULES) {
+    const [module] = await Module.findOrCreate({
+      where: { code: demoModule.code },
+      defaults: demoModule
     });
+    modules.push(module);
+  }
 
-    console.log('Users created successfully.');
-
-    // Create modules
-    const modules = await Module.bulkCreate([
-      { code: 'M101', name: 'Mathematics', coefficient: 3.0 },
-      { code: 'P101', name: 'Physics', coefficient: 2.5 },
-      { code: 'C101', name: 'Computer Science', coefficient: 3.5 },
-      { code: 'E101', name: 'Electronics', coefficient: 2.0 },
-      { code: 'L101', name: 'French Language', coefficient: 1.5 }
-    ]);
-
-    console.log('Modules created successfully.');
-
-    // Create grades for student
-    const grades = [];
-    modules.forEach(module => {
-      // CC grades
-      grades.push({
-        student_id: student.id,
-        module_id: module.id,
-        mark: (Math.random() * 5 + 12).toFixed(2), // Random between 12-17
-        exam_type: 'CC',
-        semester: 'S1'
-      });
-
-      // Exam grades
-      grades.push({
-        student_id: student.id,
-        module_id: module.id,
-        mark: (Math.random() * 6 + 11).toFixed(2), // Random between 11-17
-        exam_type: 'Exam',
-        semester: 'S1'
-      });
+  for (let i = 0; i < modules.length; i += 1) {
+    await Grade.findOrCreate({
+      where: {
+        student_id: student.id, module_id: modules[i].id, exam_type: 'CC', semester: 'S1'
+      },
+      defaults: { mark: DEMO_MARKS[i].cc, professor_id: professor.id }
     });
+    await Grade.findOrCreate({
+      where: {
+        student_id: student.id, module_id: modules[i].id, exam_type: 'Exam', semester: 'S1'
+      },
+      defaults: { mark: DEMO_MARKS[i].exam, professor_id: professor.id }
+    });
+  }
 
-    await Grade.bulkCreate(grades);
-    console.log('Grades created successfully.');
-
-    // Create absences
-    const absences = [];
-    const today = new Date();
-    for (let i = 0; i < 5; i++) {
-      const date = new Date(today);
-      date.setDate(date.getDate() - (i * 7)); // One week apart
-
-      absences.push({
+  const absenceData = [
+    { daysAgo: 7, status: 'justified', reason: 'Medical appointment' },
+    { daysAgo: 14, status: 'unjustified', reason: null },
+    { daysAgo: 21, status: 'unjustified', reason: null }
+  ];
+  for (let i = 0; i < absenceData.length; i += 1) {
+    const date = new Date();
+    date.setDate(date.getDate() - absenceData[i].daysAgo);
+    await Absence.findOrCreate({
+      where: {
         student_id: student.id,
         module_id: modules[i % modules.length].id,
-        date: date.toISOString().split('T')[0],
-        status: Math.random() > 0.7 ? 'justified' : 'unjustified',
-        reason: Math.random() > 0.7 ? 'Medical appointment' : null
-      });
-    }
-
-    await Absence.bulkCreate(absences);
-    console.log('Absences created successfully.');
-
-    // Create schedule
-    const scheduleData = [
-      {
-        module_id: modules[0].id, // Mathematics
-        day: 'Monday',
-        start_time: '08:00',
-        end_time: '10:00',
-        room: 'A101',
-        professor_id: professor.id
+        date: date.toISOString().slice(0, 10)
       },
-      {
-        module_id: modules[1].id, // Physics
-        day: 'Monday',
-        start_time: '10:15',
-        end_time: '12:15',
-        room: 'B201',
-        professor_id: professor.id
-      },
-      {
-        module_id: modules[2].id, // Computer Science
-        day: 'Tuesday',
-        start_time: '08:00',
-        end_time: '11:00',
-        room: 'Lab301',
-        professor_id: professor.id
-      },
-      {
-        module_id: modules[3].id, // Electronics
-        day: 'Tuesday',
-        start_time: '13:00',
-        end_time: '15:00',
-        room: 'A102',
-        professor_id: professor.id
-      },
-      {
-        module_id: modules[4].id, // French
-        day: 'Wednesday',
-        start_time: '10:00',
-        end_time: '11:30',
-        room: 'C101',
-        professor_id: professor.id
-      },
-      {
-        module_id: modules[0].id, // Mathematics
-        day: 'Thursday',
-        start_time: '14:00',
-        end_time: '16:00',
-        room: 'A101',
-        professor_id: professor.id
-      },
-      {
-        module_id: modules[2].id, // Computer Science
-        day: 'Friday',
-        start_time: '08:00',
-        end_time: '11:00',
-        room: 'Lab301',
+      defaults: {
+        status: absenceData[i].status,
+        reason: absenceData[i].reason,
         professor_id: professor.id
       }
-    ];
-
-    await Schedule.bulkCreate(scheduleData);
-    console.log('Schedule created successfully.');
-
-    console.log('\n=== Database Seeded Successfully ===');
-    console.log('\nLogin Credentials:');
-    console.log('Student: student@emsi.ma / student123');
-    console.log('Professor: professor@emsi.ma / professor123');
-    console.log('\nDatabase is ready for testing!');
-
-  } catch (error) {
-    console.error('Error seeding database:', error);
-  } finally {
-    await sequelize.close();
+    });
   }
-};
 
-// Run the seed function
-seedDatabase();
+  const scheduleData = [
+    { module: 0, day: 'Monday', start_time: '08:00:00', end_time: '10:00:00', room: 'A101' },
+    { module: 1, day: 'Monday', start_time: '10:15:00', end_time: '12:15:00', room: 'B201' },
+    { module: 2, day: 'Tuesday', start_time: '08:00:00', end_time: '11:00:00', room: 'Lab301' },
+    { module: 3, day: 'Tuesday', start_time: '13:00:00', end_time: '15:00:00', room: 'A102' },
+    { module: 4, day: 'Wednesday', start_time: '10:00:00', end_time: '11:30:00', room: 'C101' },
+    { module: 0, day: 'Thursday', start_time: '14:00:00', end_time: '16:00:00', room: 'A101' },
+    { module: 2, day: 'Friday', start_time: '08:00:00', end_time: '11:00:00', room: 'Lab301' }
+  ];
+  for (const entry of scheduleData) {
+    await Schedule.findOrCreate({
+      where: {
+        module_id: modules[entry.module].id,
+        day: entry.day,
+        start_time: entry.start_time,
+        professor_id: professor.id
+      },
+      defaults: {
+        end_time: entry.end_time,
+        room: entry.room
+      }
+    });
+  }
+
+  await Announcement.findOrCreate({
+    where: { title: 'Welcome to the Student Portal', professor_id: professor.id },
+    defaults: {
+      content: 'Demo announcement created by the seed script.',
+      type: 'general'
+    }
+  });
+
+  return users;
+}
+
+if (require.main === module) {
+  const force = process.env.SEED_FORCE === 'true';
+  if (force && process.env.NODE_ENV === 'production') {
+    console.error('SEED_FORCE is not allowed in production.');
+    process.exit(1);
+  }
+  seedDemo({ force })
+    .then(() => {
+      console.log('Demo data seeded (existing rows were kept).');
+      console.log('Demo accounts: admin@emsi.ma, professor@emsi.ma, student@emsi.ma');
+      console.log('Passwords: see README.md (override with DEMO_*_PASSWORD env vars).');
+    })
+    .catch((error) => {
+      console.error('Error seeding database:', error.message);
+      process.exitCode = 1;
+    })
+    .finally(() => sequelize.close());
+}
+
+module.exports = { seedDemo, DEMO_USERS };

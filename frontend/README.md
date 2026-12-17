@@ -1,16 +1,38 @@
-# React + Vite
+# Portail Étudiant — EMSI (frontend)
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Interface du portail pédagogique EMSI : espace étudiant (emploi du temps,
+notes, absences, annonces, discipline), espace enseignant (étudiants, modules,
+notes, assiduité, emploi du temps, annonces) et espace administration
+(gestion des comptes).
 
-Currently, two official plugins are available:
+## Identité visuelle
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Vert forêt profond (`#123B2F`) + crème avoine (`#F6F1E4`), accent tomate
+(`#E4572E`) utilisé avec parcimonie. Titres en serif éditorial, texte en sans.
 
-## React Compiler
+## Lancer
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+```bash
+npm install
+npm run dev      # http://localhost:5173
+npm run build    # build de production dans dist/
+npm run lint
+```
 
-## Expanding the ESLint configuration
+## Backend & mode démo
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+- L’URL du backend se configure avec `VITE_API_URL` (voir `.env.example`).
+  Par défaut : `http://localhost:3000`.
+- Si le backend est injoignable, l’écran de connexion propose un **mode démo**
+  explicite (étudiant / enseignant / admin) avec des données fictives.
+  Chaque écran affiche alors une bannière « Mode démo » : rien n’est
+  enregistré et aucune donnée réelle n’est affichée.
+- Les écrans connectés qui perdent le backend basculent aussi en démo avec
+  un bouton « Réessayer la connexion », au lieu d’une page vide.
+
+## Structure
+
+- `src/pages/` — Login, Dashboard (étudiant), ProfessorDashboard, AdminDashboard
+  (chargés en lazy-loading : les graphiques enseignant ne pèsent pas sur l’étudiant)
+- `src/components/` — sidebars, tableaux, formulaires, cartes, bannière démo
+- `src/services/` — client API (`apiClient`), routes par rôle, données de démo

@@ -1,18 +1,31 @@
-import React from 'react';
-import { AlertCircle, CheckCircle } from 'lucide-react';
+import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 
-const AlertMessage = ({ type, message }) => {
+const AlertMessage = ({ type, message, onDismiss }) => {
   if (!message) return null;
-
   const isError = type === 'error';
-  const styles = isError
-    ? 'bg-red-50 border-l-4 border-red-500 text-red-700'
-    : 'bg-green-50 border-l-4 border-green-500 text-green-700';
-  const Icon = isError ? AlertCircle : CheckCircle;
+  const Icon = isError ? AlertCircle : CheckCircle2;
 
   return (
-    <div className={`mb-6 p-4 ${styles} flex items-center gap-2 rounded-r-lg shadow-sm`}>
-      <Icon size={20} /> {message}
+    <div
+      role={isError ? 'alert' : 'status'}
+      className={`mb-6 flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-sm ${
+        isError
+          ? 'border-red-200 bg-red-50 text-red-800'
+          : 'border-primary-200 bg-primary-50 text-primary-800'
+      }`}
+    >
+      <Icon size={18} className="mt-0.5 shrink-0" aria-hidden />
+      <span className="min-w-0 flex-1">{message}</span>
+      {onDismiss && (
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="Fermer le message"
+          className="shrink-0 rounded-lg p-0.5 opacity-70 transition hover:opacity-100"
+        >
+          <X size={16} />
+        </button>
+      )}
     </div>
   );
 };

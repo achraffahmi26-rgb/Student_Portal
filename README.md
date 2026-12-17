@@ -1,209 +1,49 @@
-# 🎓 Student Portal - EMSI Clone
+# Portail Étudiant — EMSI
 
-A professional academic management portal built with the PERN stack (MySQL instead of PostgreSQL) that mimics the EMSI student portal functionality.
+Portail académique full-stack pour étudiants, enseignants et administration :
+emploi du temps, notes par semestre, absences, annonces et gestion des comptes,
+avec un espace séparé par rôle.
 
-## 🛠️ Tech Stack
+## Captures d'écran
 
-**Backend:**
-- Node.js & Express.js
-- MySQL with Sequelize ORM
-- JWT Authentication with HttpOnly Cookies
-- CORS for frontend-backend communication
+![Connexion](docs/screenshots/01-login.png)
+![Connexion — mobile](docs/screenshots/05-mobile-login.png)
+![Espace étudiant](docs/screenshots/02-student.png)
+![Espace enseignant](docs/screenshots/03-professor.png)
+![Espace administration](docs/screenshots/04-admin.png)
+![Mobile](docs/screenshots/06-mobile-student.png)
+![Ma situation et profil](docs/screenshots/11-situation-profil.png)
+![Communication](docs/screenshots/12-communication.png)
+![Menu mobile](docs/screenshots/13-mobile-menu.png)
+![Présence QR](docs/screenshots/07b-presence-qr-demo.png)
+![Assistant IA](docs/screenshots/08-assistant-ia.png)
+![Attestation & GPA](docs/screenshots/09-attestation-gpa.png)
+![Calendrier interactif](docs/screenshots/10-calendrier.png)
 
-**Frontend:**
-- React.js with Vite
-- Tailwind CSS for styling
-- React Router for navigation
-- Lucide React for icons
-- Axios for API calls
+## Stack
+- Frontend : React + Vite, Tailwind CSS, React Router, Axios, Lucide
+- Backend : Node.js + Express, Sequelize, JWT (cookie HttpOnly), bcryptjs
+- Base : SQLite en local par défaut, MySQL en production (DB_DIALECT=mysql)
 
-## 📋 Features
+## Démarrage rapide (sans MySQL)
+Backend (http://localhost:3000) : cd backend && npm install && DB_DIALECT=sqlite SEED_DEMO=true node index.js
+Frontend (http://localhost:5173) : cd frontend && npm install && npm run dev
 
-- **Authentication**: Secure login system with JWT tokens
-- **Dashboard**: Overview of grades, absences, and schedule
-- **Grades Management**: View student grades with averages
-- **Attendance Tracking**: Monitor student absences
-- **Schedule Management**: View weekly class schedule
-- **Role-based Access**: Student and Professor roles
+SEED_DEMO=true crée des données de démonstration dans une base vide (jamais en production).
+Voir backend/README.md et .env.example. Sans backend, la connexion propose un mode démo étiqueté.
 
-## 🚀 Setup Instructions
+## Fonctionnalités
+- Auth JWT, rôles étudiant / enseignant / admin
+- Étudiant : accueil type portail EMSI (en-tête vert fixe, barre latérale blanche par sections Accueil / Mon emploi du temps / Assiduité et discipline / Communication, défilements indépendants, prochain cours calculé, situation et profil), emploi du temps interactif (navigation semaine, vue jour/semaine, cours en cours, impression/PDF), relevés S1/S2, absences, annonces
+- Présence QR intelligente : cours en cours (Africa/Casablanca), QR signé valable 2 minutes, validation, historique
+- Assistant IA académique contextuel (notes, absences, modules faibles) — OpenAI si OPENAI_API_KEY, sinon réponses locales étiquetées
+- Attestation & GPA : demande d'attestation suivie, moyenne pondérée et GPA /4, simulateur
+- Enseignant : notes, absences, emploi du temps, statistiques réelles
+- Admin : comptes (recherche, filtre), relevés
+- Validation serveur, conflits d'emploi du temps, CORS liste blanche
 
-### Prerequisites
-1. **XAMPP** - Make sure MySQL is running (green status)
-2. **Node.js** (v16 or higher)
-3. **npm** or **yarn**
+## Tests
+cd backend && npm test (25 tests API)
+cd frontend && npm run build && npm run lint
 
-### Database Setup
-
-1. **Start XAMPP MySQL**
-   - Open XAMPP Control Panel
-   - Start Apache and MySQL services
-   - Make sure both are green
-
-2. **Create Database**
-   - Open `http://localhost/phpmyadmin` in your browser
-   - Click "New" in the left sidebar
-   - Create a database named: `student_portal`
-   - Click "Create"
-
-### Backend Setup
-
-1. **Navigate to backend folder**
-   ```bash
-   cd backend
-   ```
-
-2. **Install dependencies**
-   ```bash
-   npm install
-   ```
-
-3. **Run database seed**
-   ```bash
-   npm run seed
-   ```
-
-4. **Start backend server**
-   ```bash
-   npm run dev
-   ```
-
-   The backend will run on `http://localhost:3000`
-
-### Frontend Setup
-
-1. **Navigate to frontend folder** (in a new terminal)
-   ```bash
-   cd frontend
-   ```
-
-2. **Install dependencies**
-   ```bash
-   npm install
-   ```
-
-3. **Start frontend server**
-   ```bash
-   npm run dev
-   ```
-
-   The frontend will run on `http://localhost:5173`
-
-## 🔑 Test Accounts
-
-After running the seed script, you can use these accounts:
-
-**Student Account:**
-- Email: `student@emsi.ma`
-- Password: `student123`
-
-**Professor Account:**
-- Email: `professor@emsi.ma`
-- Password: `professor123`
-
-## 📁 Project Structure
-
-```
-Student_Portal/
-├── backend/
-│   ├── config/
-│   │   └── database.js          # MySQL connection
-│   ├── controllers/
-│   │   ├── authController.js    # Login/Logout logic
-│   │   ├── gradeController.js   # Grades management
-│   │   ├── attendanceController.js # Attendance tracking
-│   │   └── scheduleController.js # Schedule management
-│   ├── middleware/
-│   │   ├── auth.js              # JWT authentication
-│   │   └── roleCheck.js         # Role-based access
-│   ├── models/
-│   │   ├── User.js              # User model
-│   │   ├── Module.js            # Module model
-│   │   ├── Grade.js             # Grade model
-│   │   ├── Absence.js           # Absence model
-│   │   └── Schedule.js          # Schedule model
-│   ├── routes/
-│   │   ├── auth.js              # Authentication routes
-│   │   ├── grades.js            # Grades routes
-│   │   ├── attendance.js        # Attendance routes
-│   │   └── schedule.js          # Schedule routes
-│   ├── scripts/
-│   │   └── seed.js              # Database seeding
-│   ├── .env                     # Environment variables
-│   ├── index.js                 # Main server file
-│   └── package.json
-├── frontend/
-│   ├── src/
-│   │   ├── pages/
-│   │   │   ├── Login.jsx         # Login page
-│   │   │   └── Dashboard.jsx    # Main dashboard
-│   │   ├── App.jsx              # Main App component
-│   │   └── index.css            # Tailwind styles
-│   ├── tailwind.config.js       # Tailwind configuration
-│   └── package.json
-└── README.md
-```
-
-## 🔧 API Endpoints
-
-### Authentication
-- `POST /api/auth/login` - User login
-- `POST /api/auth/logout` - User logout
-- `GET /api/auth/me` - Get current user
-
-### Grades
-- `GET /api/grades/my-grades` - Get student grades
-- `GET /api/grades` - Get all grades (professor only)
-- `POST /api/grades` - Add/update grade (professor only)
-
-### Attendance
-- `GET /api/attendance/my-absences` - Get student absences
-- `GET /api/attendance` - Get all absences (professor only)
-- `POST /api/attendance` - Add absence (professor only)
-
-### Schedule
-- `GET /api/schedule` - Get schedule
-- `POST /api/schedule` - Add schedule (professor only)
-
-## 🎨 Design System
-
-- **Primary Color**: `#003366` (EMSI Blue)
-- **Background**: `#f8fafc` (Light gray)
-- **Text**: `#1e293b` (Dark gray)
-- **Font**: Inter (system-ui fallback)
-
-## 🐛 Troubleshooting
-
-### Common Issues
-
-1. **"Failed to fetch" Error**
-   - Make sure backend is running on port 3000
-   - Check that CORS is properly configured
-   - Verify API endpoints are correct
-
-2. **Database Connection Error**
-   - Ensure XAMPP MySQL is running
-   - Verify database name is `student_portal`
-   - Check .env file credentials
-
-3. **Tailwind CSS Not Working**
-   - Make sure Tailwind directives are in index.css
-   - Restart the frontend dev server
-   - Check tailwind.config.js content
-
-4. **Login Not Working**
-   - Run the seed script to create test users
-   - Check that passwords match exactly
-   - Verify JWT secret is set in .env
-
-## 🚀 Development
-
-To add new features:
-
-1. **Backend**: Create new controllers and routes
-2. **Frontend**: Add new pages and update routing
-3. **Database**: Update models and run migrations
-
-## 📝 License
-
-This project is for educational purposes only.
+Projet éducatif.

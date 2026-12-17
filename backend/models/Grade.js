@@ -50,7 +50,10 @@ const Grade = sequelize.define('Grade', {
     defaultValue: 'S1'
   }
 }, {
-  timestamps: true
+  timestamps: true,
+  indexes: [
+    { unique: true, fields: ['student_id', 'module_id', 'exam_type', 'semester'] }
+  ]
 });
 
 module.exports = Grade;

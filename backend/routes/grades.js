@@ -8,7 +8,7 @@ const { getStudentGrades, getAllGrades, upsertGrade } = require('../controllers/
 router.get('/my-grades', authMiddleware, roleCheck(['student']), getStudentGrades);
 
 // Professor routes
-router.get('/', authMiddleware, roleCheck(['professor']), getAllGrades);
-router.post('/', authMiddleware, roleCheck(['professor']), upsertGrade);
+router.get('/', authMiddleware, roleCheck(['professor', 'admin']), getAllGrades);
+router.post('/', authMiddleware, roleCheck(['professor', 'admin']), upsertGrade);
 
 module.exports = router;

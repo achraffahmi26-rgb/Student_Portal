@@ -6,6 +6,8 @@ const Absence = require('./Absence');
 const Announcement = require('./Announcement');
 const Discipline = require('./Discipline');
 const Schedule = require('./Schedule');
+const Presence = require('./Presence');
+const AttestationRequest = require('./AttestationRequest');
 
 // Define associations
 User.hasMany(Grade, { foreignKey: 'professor_id', as: 'givenGrades' });
@@ -38,6 +40,24 @@ Schedule.belongsTo(Module, { foreignKey: 'module_id', as: 'module' });
 User.hasMany(Schedule, { foreignKey: 'professor_id', as: 'teachingSchedules' });
 Schedule.belongsTo(User, { foreignKey: 'professor_id', as: 'professor' });
 
+User.hasMany(Presence, { foreignKey: 'student_id', as: 'presences' });
+Presence.belongsTo(User, { foreignKey: 'student_id', as: 'student' });
+
+User.hasMany(Presence, { foreignKey: 'validated_by_id', as: 'validatedPresences' });
+Presence.belongsTo(User, { foreignKey: 'validated_by_id', as: 'validator' });
+
+Schedule.hasMany(Presence, { foreignKey: 'schedule_id', as: 'presences' });
+Presence.belongsTo(Schedule, { foreignKey: 'schedule_id', as: 'schedule' });
+
+Module.hasMany(Presence, { foreignKey: 'module_id', as: 'presences' });
+Presence.belongsTo(Module, { foreignKey: 'module_id', as: 'module' });
+
+User.hasMany(AttestationRequest, { foreignKey: 'student_id', as: 'attestationRequests' });
+AttestationRequest.belongsTo(User, { foreignKey: 'student_id', as: 'student' });
+
+User.hasMany(AttestationRequest, { foreignKey: 'reviewed_by_id', as: 'reviewedAttestations' });
+AttestationRequest.belongsTo(User, { foreignKey: 'reviewed_by_id', as: 'reviewer' });
+
 module.exports = {
   sequelize,
   User,
@@ -46,5 +66,7 @@ module.exports = {
   Absence,
   Schedule,
   Announcement,
-  Discipline
+  Discipline,
+  Presence,
+  AttestationRequest
 };

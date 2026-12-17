@@ -1,11 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  BookOpen, Users, FileText, AlertCircle, Save, Clock,
-  Calendar, Megaphone, ShieldAlert, Plus
+  BookOpen, Users, FileText, AlertCircle, Save, Clock, Search,
+  Calendar, Megaphone, ShieldAlert, Plus, Home,
 } from 'lucide-react';
 import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell,
 } from 'recharts';
 
 import ProfessorSidebar from '../components/ProfessorSidebar';
@@ -15,206 +15,259 @@ import FormCard from '../components/FormCard';
 import FormField from '../components/FormField';
 import SubmitButton from '../components/SubmitButton';
 import LoadingSpinner from '../components/LoadingSpinner';
+import DemoBanner from '../components/DemoBanner';
 import { professorService } from '../services/professorService';
+import { clearSession, initialsOf, isBackendUnavailable, isDemoSession, readStoredUser } from '../services/apiClient';
+import { demoModules, demoStudents } from '../services/demoData';
 
-const gradeDistributionData = [
-  { module: 'SQL Server', average: 14.2 },
+// Illustrative only — labelled as such in the UI until the backend exposes
+// real per-module averages.
+const exampleAverages = [
+  { module: 'BDD', average: 14.2 },
   { module: 'Java', average: 11.8 },
   { module: 'Réseaux', average: 13.5 },
   { module: 'English', average: 15.1 },
-  { module: 'Comm. Pro.', average: 16.0 },
+  { module: 'Comm.', average: 16.0 },
   { module: 'Big Data', average: 12.3 },
 ];
+
+const tabTitles = {
+  home: 'Tableau de bord',
+  students: 'Gérer les étudiants',
+  modules: 'Mes modules',
+  grades: 'Notes & absences',
+  attendance: 'Assiduité',
+  schedule: 'Emploi du temps',
+  announcements: 'Annonces',
+  discipline: 'Discipline',
+};
+
+const emptyStudent = { full_name: '', email: '', password: '' };
 
 const ProfessorDashboard = () => {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('home');
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [students, setStudents] = useState([]);
-  const [modules, setModules] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [students, setStudents] = useState(() => (isDemoSession() ? demoStudents : []));
+  const [modules, setModules] = useState(() => (isDemoSession() ? demoModules : []));
+  const [loading, setLoading] = useState(() => !isDemoSession());
+  const [demo, setDemo] = useState(() => isDemoSession());
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [user, setUser] = useState(JSON.parse(localStorage.getItem('user') || '{}'));
+  const [studentSearch, setStudentSearch] = useState('');
+  const user = useMemo(() => readStoredUser(), []);
+  const displayName = user.full_name || user.name || 'Enseignant';
 
-  const [studentCreateForm, setStudentCreateForm] = useState({
-    full_name: '',
-    email: '',
-    password: ''
-  });
+  const [studentCreateForm, setStudentCreateForm] = useState(emptyStudent);
   const [studentEditId, setStudentEditId] = useState(null);
-  const [studentEditForm, setStudentEditForm] = useState({
-    full_name: '',
-    email: '',
-    password: ''
-  });
-
-  const [gradeForm, setGradeForm] = useState({
-    type: 'grade', student_id: '', module_id: '', mark: '', exam_type: 'CC', semester: 'S1'
-  });
+  const [studentEditForm, setStudentEditForm] = useState(emptyStudent);
+  const [gradeForm, setGradeForm] = useState({ student_id: '', module_id: '', mark: '', exam_type: 'CC', semester: 'S1' });
   const [absenceForm, setAbsenceForm] = useState({
-    type: 'absence', student_id: '', module_id: '',
-    date: new Date().toISOString().split('T')[0], status: 'unjustified', reason: ''
+    student_id: '', module_id: '', date: new Date().toISOString().split('T')[0], status: 'unjustified', reason: '',
   });
-  const [calendarForm, setCalendarForm] = useState({
-    module_id: '', day: 'Monday', start_time: '08:30', end_time: '10:20', room: ''
-  });
-  const [announcementForm, setAnnouncementForm] = useState({
-    title: '', content: '', type: 'general'
-  });
-  const [disciplineForm, setDisciplineForm] = useState({
-    student_id: '', type: 'warning', reason: ''
-  });
+  const [calendarForm, setCalendarForm] = useState({ module_id: '', day: 'Monday', start_time: '08:30', end_time: '10:20', room: '' });
+  const [announcementForm, setAnnouncementForm] = useState({ title: '', content: '', type: 'general' });
+  const [disciplineForm, setDisciplineForm] = useState({ student_id: '', type: 'warning', reason: '' });
 
-  useEffect(() => {
-    fetchInitialData();
-  }, []);
-
-  const fetchInitialData = async () => {
-    setLoading(true);
+  const fetchAll = useCallback(async () => {
     try {
       const [studentsRes, modulesRes] = await Promise.all([
         professorService.getStudents(),
-        professorService.getModules()
+        professorService.getModules(),
       ]);
-      setStudents(studentsRes.data.data);
-      setModules(modulesRes.data.data);
+      return {
+        ok: true,
+        students: studentsRes.data?.data || studentsRes.data || [],
+        modules: modulesRes.data?.data || modulesRes.data || [],
+      };
     } catch (err) {
-      setError('Erreur lors du chargement des données.');
-      console.error(err);
-    } finally {
-      setLoading(false);
+      return {
+        ok: false,
+        unavailable: isBackendUnavailable(err),
+        unauthorized: err.response?.status === 401,
+        message: err.response?.data?.message,
+      };
     }
-  };
+  }, []);
+
+  const applyResult = useCallback(
+    (result) => {
+      if (result.ok) {
+        setStudents(result.students);
+        setModules(result.modules);
+        setDemo(false);
+      } else if (result.unavailable) {
+        setStudents(demoStudents);
+        setModules(demoModules);
+        setDemo(true);
+      } else if (result.unauthorized) {
+        clearSession();
+        navigate('/login', { replace: true });
+      } else {
+        setError(result.message || 'Erreur lors du chargement des données.');
+      }
+      setLoading(false);
+    },
+    [navigate],
+  );
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    applyResult(await fetchAll());
+  }, [applyResult, fetchAll]);
+
+  useEffect(() => {
+    if (isDemoSession()) return undefined;
+    let cancelled = false;
+    fetchAll().then((result) => {
+      if (!cancelled) applyResult(result);
+    });
+    return () => { cancelled = true; };
+  }, [applyResult, fetchAll]);
 
   const refreshStudents = async () => {
-    const studentsRes = await professorService.getStudents();
-    setStudents(studentsRes.data.data);
+    const res = await professorService.getStudents();
+    setStudents(res.data?.data || res.data || []);
   };
 
-  const handleFormSubmit = async (e, requestFn, data, resetForm) => {
+  /**
+   * Runs a write against the backend, or — in demo mode — applies it locally
+   * and says so, instead of pretending it was saved on a server.
+   */
+  const submit = async (e, requestFn, payload, { onDemo, reset, validate } = {}) => {
     e.preventDefault();
     setError('');
     setSuccess('');
+    if (validate) {
+      const problem = validate();
+      if (problem) { setError(problem); return; }
+    }
+    if (demo) {
+      onDemo?.();
+      reset?.();
+      setSuccess('Mode démo : action appliquée localement, rien n’a été enregistré sur un serveur.');
+      return;
+    }
     try {
-      const response = await requestFn(data);
-      if (response.data?.success) {
-        setSuccess(response.data.message || 'Opération réussie !');
-        resetForm();
+      const response = await requestFn(payload);
+      if (response.data?.success === false) {
+        setError(response.data.message || 'Une erreur est survenue.');
+        return;
       }
+      setSuccess(response.data?.message || 'Opération réussie !');
+      await reset?.();
     } catch (err) {
-      setError(err.response?.data?.message || 'Une erreur est survenue.');
+      setError(
+        isBackendUnavailable(err)
+          ? 'Serveur injoignable : l’action n’a pas été enregistrée.'
+          : err.response?.data?.message || 'Une erreur est survenue.',
+      );
     }
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('user');
-    localStorage.removeItem('token');
-    localStorage.removeItem('role');
-    navigate('/login');
+    clearSession();
+    navigate('/login', { replace: true });
   };
 
   const studentOptions = [
     { value: '', label: 'Sélectionner un étudiant' },
-    ...students.map(s => ({ value: s.id, label: s.full_name }))
+    ...students.map((s) => ({ value: s.id, label: s.full_name })),
   ];
   const moduleOptions = [
     { value: '', label: 'Sélectionner un module' },
-    ...modules.map(m => ({ value: m.id, label: m.name }))
+    ...modules.map((m) => ({ value: m.id, label: m.name })),
   ];
-
-  if (loading) return (
-    <div className="flex h-screen items-center justify-center bg-[#f8fafc]">
-      <LoadingSpinner />
-    </div>
+  const visibleStudents = students.filter((s) =>
+    `${s.full_name} ${s.email}`.toLowerCase().includes(studentSearch.trim().toLowerCase()),
   );
+
+  const absenceFields = (
+    <>
+      <FormField label="Étudiant" type="select" required value={absenceForm.student_id}
+        onChange={(e) => setAbsenceForm({ ...absenceForm, student_id: e.target.value })} options={studentOptions} />
+      {/* The module selector was missing here, so absences were sent with an empty module_id. */}
+      <FormField label="Module" type="select" required value={absenceForm.module_id}
+        onChange={(e) => setAbsenceForm({ ...absenceForm, module_id: e.target.value })} options={moduleOptions} />
+      <div className="grid grid-cols-2 gap-4">
+        <FormField label="Date" type="date" required value={absenceForm.date}
+          onChange={(e) => setAbsenceForm({ ...absenceForm, date: e.target.value })} />
+        <FormField label="Statut" type="select" value={absenceForm.status}
+          onChange={(e) => setAbsenceForm({ ...absenceForm, status: e.target.value })}
+          options={[{ value: 'unjustified', label: 'Non justifiée' }, { value: 'justified', label: 'Justifiée' }]} />
+      </div>
+      <FormField label="Motif" type="textarea" rows={2} value={absenceForm.reason}
+        onChange={(e) => setAbsenceForm({ ...absenceForm, reason: e.target.value })} placeholder="Optionnel…" />
+    </>
+  );
+
+  const absenceSubmit = (e) =>
+    submit(e, professorService.addAbsence, absenceForm, {
+      reset: () => setAbsenceForm({ ...absenceForm, reason: '' }),
+    });
 
   const renderContent = () => {
     switch (activeTab) {
       case 'home':
         return (
-          <div className="space-y-8 animate-fade-in">
-            {/* Stats Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
-              <StatCard
-                title="Active Modules"
-                value={modules.length || 4}
-                icon={<BookOpen size={24} />}
-              />
-              <StatCard
-                title="Total Students"
-                value={students.length || 120}
-                icon={<Users size={24} />}
-              />
-              <StatCard
-                title="Exams Created"
-                value={3}
-                icon={<FileText size={24} />}
-              />
-              <StatCard
-                title="Pending Validations"
-                value={1}
-                icon={<AlertCircle size={24} />}
-                accent
-                accentColor="orange"
-              />
+          <div className="animate-fade-in space-y-6">
+            <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+              <StatCard title="Modules actifs" value={modules.length} icon={<BookOpen size={22} />} />
+              <StatCard title="Étudiants" value={students.length} icon={<Users size={22} />} />
+              <StatCard title="Annonces" value="—" hint="via l’onglet Annonces" icon={<Megaphone size={22} />} tone="amber" />
+              <StatCard title="Mode" value={demo ? 'Démo' : 'Connecté'} icon={<AlertCircle size={22} />} tone={demo ? 'accent' : 'forest'} />
             </div>
 
-            {/* Charts Row */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Grade Distribution Chart */}
-              <div className="bg-white rounded-3xl p-6 shadow-[0_8px_30px_rgba(0,0,0,0.04)] border border-gray-100">
-                <div className="flex items-center justify-between mb-6">
+            <div className="grid gap-6 lg:grid-cols-2">
+              <section className="card p-6">
+                <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h3 className="text-lg font-bold text-primary">Grade Distribution</h3>
-                    <p className="text-xs text-gray-400 mt-1">Average grades per module</p>
+                    <h3 className="font-display text-lg font-bold text-primary">Moyennes par module</h3>
+                    <p className="mt-0.5 text-xs text-muted">Données d’exemple — en attente des moyennes réelles du backend.</p>
                   </div>
-                  <button className="px-4 py-2 bg-orange-500 text-white text-xs font-bold rounded-xl hover:bg-orange-600 transition-all shadow-sm">
-                    Check Now
+                  <button type="button" onClick={() => setActiveTab('modules')} className="btn-ghost !px-3 !py-1.5 text-xs">
+                    Voir mes modules
                   </button>
                 </div>
                 <ResponsiveContainer width="100%" height={220}>
-                  <BarChart data={gradeDistributionData} barSize={32}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                    <XAxis dataKey="module" tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-                    <YAxis domain={[0, 20]} tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+                  <BarChart data={exampleAverages} barSize={32}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e7dfca" />
+                    <XAxis dataKey="module" tick={{ fontSize: 11, fill: '#575756' }} axisLine={false} tickLine={false} />
+                    <YAxis domain={[0, 20]} tick={{ fontSize: 11, fill: '#575756' }} axisLine={false} tickLine={false} />
                     <Tooltip
-                      contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 8px 30px rgba(0,0,0,0.08)', fontSize: '12px' }}
-                      formatter={(value) => [`${value}/20`, 'Average']}
+                      contentStyle={{ borderRadius: 12, border: '1px solid rgba(87,87,86,0.12)', fontSize: 12 }}
+                      formatter={(value) => [`${value}/20`, 'Moyenne (exemple)']}
                     />
                     <Bar radius={[8, 8, 0, 0]} dataKey="average">
-                      {gradeDistributionData.map((entry, index) => (
-                        <Cell key={index} fill={entry.average >= 14 ? '#1b72d2' : entry.average >= 10 ? '#3b82f6' : '#f97316'} />
+                      {exampleAverages.map((entry) => (
+                        <Cell key={entry.module} fill={entry.average >= 14 ? '#22A86E' : entry.average >= 10 ? '#22A86E' : '#D73F16'} />
                       ))}
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
-              </div>
+              </section>
 
-              {/* Quick Actions / Upcoming */}
-              <div className="bg-white rounded-3xl p-6 shadow-[0_8px_30px_rgba(0,0,0,0.04)] border border-gray-100">
-                <h3 className="text-lg font-bold text-primary mb-4">Upcoming Schedule</h3>
-                <div className="space-y-3">
-                  {[
-                    { time: '08:30', module: 'SQL Server', room: 'Salle LI23', day: 'Monday' },
-                    { time: '10:30', module: 'Java EE', room: 'Salle TP 12', day: 'Monday' },
-                    { time: '13:30', module: 'Réseaux', room: 'Labo Res 3', day: 'Wednesday' },
-                    { time: '08:30', module: 'Big Data', room: 'Salle Info 5', day: 'Thursday' },
-                  ].map((item, i) => (
-                    <div key={i} className="flex items-center gap-4 p-3 rounded-2xl hover:bg-gray-50 transition-colors">
-                      <div className="w-12 h-12 rounded-xl bg-blue-50 flex flex-col items-center justify-center text-primary">
-                        <span className="text-[10px] font-bold leading-none">{item.day.slice(0, 3)}</span>
-                        <span className="text-xs font-extrabold">{item.time}</span>
-                      </div>
-                      <div className="flex-1">
-                        <p className="text-sm font-semibold text-gray-800">{item.module}</p>
-                        <p className="text-xs text-gray-400">{item.room}</p>
-                      </div>
-                      <div className="w-2 h-2 rounded-full bg-green-400"></div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <section className="card p-6">
+                <h3 className="mb-4 font-display text-lg font-bold text-primary">Mes modules</h3>
+                {modules.length ? (
+                  <ul className="space-y-2">
+                    {modules.slice(0, 5).map((mod) => (
+                      <li key={mod.id} className="flex items-center gap-3 rounded-2xl px-3 py-2.5 transition hover:bg-primary-50">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-50 text-primary">
+                          <BookOpen size={18} aria-hidden />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold text-ink">{mod.name}</span>
+                          <span className="block text-xs text-muted">{mod.code || `Module ${mod.id}`}</span>
+                        </span>
+                        <span className="rounded-full bg-primary-50 px-2 py-0.5 text-[11px] font-bold text-primary-700">Actif</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm italic text-muted">Aucun module assigné pour le moment.</p>
+                )}
+              </section>
             </div>
           </div>
         );
@@ -222,138 +275,123 @@ const ProfessorDashboard = () => {
       case 'modules':
         return (
           <div className="animate-fade-in">
-            <h2 className="text-xl font-bold text-primary mb-6">My Modules</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {(modules.length > 0 ? modules : [
-                { id: 1, name: 'SQL Server', code: 'BD501' },
-                { id: 2, name: 'Java EE', code: 'PROG402' },
-                { id: 3, name: 'Réseaux Avancés', code: 'NET301' },
-                { id: 4, name: 'Big Data', code: 'BD601' },
-              ]).map((mod, i) => (
-                <div key={mod.id || i} className="bg-white rounded-3xl p-6 shadow-[0_8px_30px_rgba(0,0,0,0.04)] border border-gray-100 hover:shadow-[0_12px_40px_rgba(0,0,0,0.08)] transition-all">
-                  <div className="flex items-center gap-3 mb-4">
-                    <div className="w-10 h-10 rounded-xl bg-blue-50 flex items-center justify-center text-primary">
-                      <BookOpen size={20} />
+            {modules.length ? (
+              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                {modules.map((mod) => (
+                  <article key={mod.id} className="card p-6 transition hover:-translate-y-0.5 hover:shadow-lift">
+                    <div className="mb-4 flex items-center gap-3">
+                      <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary-50 text-primary">
+                        <BookOpen size={20} aria-hidden />
+                      </span>
+                      <div className="min-w-0">
+                        <h4 className="truncate font-bold text-ink">{mod.name}</h4>
+                        <p className="text-xs text-muted">{mod.code || `Module ${mod.id}`}</p>
+                      </div>
                     </div>
-                    <div>
-                      <h4 className="font-bold text-gray-800">{mod.name}</h4>
-                      <p className="text-xs text-gray-400">{mod.code || `Module ${mod.id}`}</p>
+                    <div className="flex items-center justify-between text-xs text-muted">
+                      <span>{students.length} étudiant{students.length > 1 ? 's' : ''}</span>
+                      <span className="rounded-full bg-primary-50 px-2 py-0.5 font-bold text-primary-700">Actif</span>
                     </div>
-                  </div>
-                  <div className="flex items-center justify-between text-xs text-gray-500">
-                    <span>{students.length || 30} étudiants</span>
-                    <span className="px-2 py-1 bg-green-50 text-green-600 rounded-lg font-semibold">Active</span>
-                  </div>
-                </div>
-              ))}
-            </div>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <p className="card p-8 text-center text-sm italic text-muted">Aucun module assigné pour le moment.</p>
+            )}
           </div>
         );
 
       case 'students':
         return (
-          <div className="space-y-6 animate-fade-in">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xl font-bold text-primary">Gérer Étudiants</h2>
-              <button
-                onClick={async () => {
-                  setError('');
-                  setSuccess('');
-                  try {
-                    await refreshStudents();
-                    setSuccess('Liste mise à jour.');
-                  } catch (err) {
-                    setError(err.response?.data?.message || 'Erreur lors du rafraîchissement.');
-                  }
-                }}
-                className="px-4 py-2 rounded-xl bg-white border border-gray-200 shadow-sm hover:shadow-md transition-all text-sm font-semibold text-gray-700"
-              >
-                Rafraîchir
-              </button>
-            </div>
-
-            <FormCard title="Ajouter Étudiant" icon={<Users size={20} className="text-blue-600" />} maxWidth="max-w-3xl">
+          <div className="animate-fade-in space-y-6">
+            <FormCard title="Ajouter un étudiant" icon={<Users size={18} />} maxWidth="max-w-3xl">
               <form
-                onSubmit={(e) => handleFormSubmit(
-                  e,
-                  professorService.createStudent,
-                  studentCreateForm,
-                  async () => {
-                    setStudentCreateForm({ full_name: '', email: '', password: '' });
-                    await refreshStudents();
-                  }
-                )}
-                className="grid grid-cols-1 md:grid-cols-3 gap-4"
+                className="grid gap-4 md:grid-cols-3"
+                onSubmit={(e) =>
+                  submit(e, professorService.createStudent, studentCreateForm, {
+                    onDemo: () =>
+                      setStudents((prev) => [
+                        ...prev,
+                        { id: `demo-${Date.now()}`, full_name: studentCreateForm.full_name, email: studentCreateForm.email },
+                      ]),
+                    reset: async () => {
+                      setStudentCreateForm(emptyStudent);
+                      if (!demo) await refreshStudents();
+                    },
+                    validate: () =>
+                      studentCreateForm.password.length < 6
+                        ? 'Le mot de passe doit contenir au moins 6 caractères.'
+                        : '',
+                  })
+                }
               >
-                <FormField
-                  label="Nom complet"
-                  type="text"
-                  required
-                  value={studentCreateForm.full_name}
-                  onChange={(e) => setStudentCreateForm({ ...studentCreateForm, full_name: e.target.value })}
-                  placeholder="Ex: Ahmed Benali"
-                />
-                <FormField
-                  label="Email"
-                  type="email"
-                  required
-                  value={studentCreateForm.email}
-                  onChange={(e) => setStudentCreateForm({ ...studentCreateForm, email: e.target.value })}
-                  placeholder="student@emsi.ma"
-                />
-                <FormField
-                  label="Mot de passe"
-                  type="password"
-                  required
-                  value={studentCreateForm.password}
-                  onChange={(e) => setStudentCreateForm({ ...studentCreateForm, password: e.target.value })}
-                  placeholder="min 6 chars"
-                />
+                <FormField label="Nom complet" required value={studentCreateForm.full_name} autoComplete="name"
+                  onChange={(e) => setStudentCreateForm({ ...studentCreateForm, full_name: e.target.value })} placeholder="Ex : Ahmed Benali" />
+                <FormField label="Email" type="email" required value={studentCreateForm.email} autoComplete="email"
+                  onChange={(e) => setStudentCreateForm({ ...studentCreateForm, email: e.target.value })} placeholder="etudiant@emsi.ma" />
+                <FormField label="Mot de passe" type="password" required value={studentCreateForm.password} autoComplete="new-password"
+                  onChange={(e) => setStudentCreateForm({ ...studentCreateForm, password: e.target.value })} placeholder="6 caractères min." />
                 <div className="md:col-span-3">
-                  <SubmitButton label="Ajouter" icon={<Plus size={18} />} />
+                  <SubmitButton label="Ajouter l’étudiant" icon={<Plus size={18} />} />
                 </div>
               </form>
             </FormCard>
 
-            <div className="bg-white rounded-3xl p-6 shadow-[0_8px_30px_rgba(0,0,0,0.04)] border border-gray-100">
-              <h3 className="text-lg font-bold text-primary mb-4">Liste des Étudiants</h3>
-              <div className="overflow-x-auto">
-                <table className="min-w-full border-collapse text-sm">
+            <section className="card p-6">
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                <h3 className="font-display text-lg font-bold text-primary">
+                  Étudiants <span className="text-sm font-sans font-medium text-muted">({visibleStudents.length}/{students.length})</span>
+                </h3>
+                <div className="relative">
+                  <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
+                  <input
+                    type="search"
+                    value={studentSearch}
+                    onChange={(e) => setStudentSearch(e.target.value)}
+                    placeholder="Rechercher un étudiant…"
+                    aria-label="Rechercher un étudiant"
+                    className="input !py-2 pl-9"
+                  />
+                </div>
+              </div>
+              <div className="overflow-x-auto rounded-2xl border border-primary-900/10">
+                <table className="min-w-full border-collapse bg-white text-sm">
                   <thead>
-                    <tr className="bg-primary text-white">
-                      <th className="px-4 py-3 text-left font-semibold">Nom</th>
-                      <th className="px-4 py-3 text-left font-semibold">Email</th>
-                      <th className="px-4 py-3 text-right font-semibold">Actions</th>
+                    <tr className="bg-primary text-left text-cream">
+                      <th scope="col" className="px-4 py-3 text-xs font-bold uppercase tracking-wider">Nom</th>
+                      <th scope="col" className="px-4 py-3 text-xs font-bold uppercase tracking-wider">Email</th>
+                      <th scope="col" className="px-4 py-3 text-right text-xs font-bold uppercase tracking-wider">Actions</th>
                     </tr>
                   </thead>
-                  <tbody>
-                    {students.length === 0 ? (
+                  <tbody className="divide-y divide-primary-900/5">
+                    {visibleStudents.length === 0 ? (
                       <tr>
-                        <td className="px-4 py-6 text-center text-gray-500" colSpan={3}>Aucun étudiant</td>
+                        <td colSpan={3} className="px-4 py-10 text-center text-muted">
+                          {students.length ? 'Aucun étudiant ne correspond à la recherche.' : 'Aucun étudiant pour le moment.'}
+                        </td>
                       </tr>
                     ) : (
-                      students.map((s) => (
-                        <tr key={s.id} className="border-b border-gray-100 hover:bg-gray-50">
+                      visibleStudents.map((s) => (
+                        <tr key={s.id} className="transition hover:bg-primary-50/70">
                           <td className="px-4 py-3">
                             {studentEditId === s.id ? (
-                              <input
-                                className="w-full px-3 py-2 border border-gray-300 rounded-xl outline-none focus:ring-2 focus:ring-[#003366]"
-                                value={studentEditForm.full_name}
-                                onChange={(e) => setStudentEditForm({ ...studentEditForm, full_name: e.target.value })}
-                              />
+                              <input className="input !py-1.5" aria-label="Nom complet" value={studentEditForm.full_name}
+                                onChange={(e) => setStudentEditForm({ ...studentEditForm, full_name: e.target.value })} />
                             ) : (
-                              <span className="font-semibold text-gray-800">{s.full_name}</span>
+                              <span className="flex items-center gap-2.5 font-semibold text-ink">
+                                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-50 text-xs font-bold text-primary">
+                                  {initialsOf(s.full_name, 'ET')}
+                                </span>
+                                {s.full_name}
+                              </span>
                             )}
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="px-4 py-3 text-muted">
                             {studentEditId === s.id ? (
-                              <input
-                                className="w-full px-3 py-2 border border-gray-300 rounded-xl outline-none focus:ring-2 focus:ring-[#003366]"
-                                value={studentEditForm.email}
-                                onChange={(e) => setStudentEditForm({ ...studentEditForm, email: e.target.value })}
-                              />
+                              <input className="input !py-1.5" aria-label="Email" type="email" value={studentEditForm.email}
+                                onChange={(e) => setStudentEditForm({ ...studentEditForm, email: e.target.value })} />
                             ) : (
-                              <span className="text-gray-600">{s.email}</span>
+                              s.email
                             )}
                           </td>
                           <td className="px-4 py-3">
@@ -361,53 +399,58 @@ const ProfessorDashboard = () => {
                               {studentEditId === s.id ? (
                                 <>
                                   <button
+                                    type="button"
+                                    className="btn-primary !px-3 !py-1.5 text-xs"
                                     onClick={async () => {
-                                      setError('');
-                                      setSuccess('');
-                                      try {
-                                        await professorService.updateStudent(s.id, {
-                                          full_name: studentEditForm.full_name,
-                                          email: studentEditForm.email,
-                                          ...(studentEditForm.password ? { password: studentEditForm.password } : {})
-                                        });
-                                        await refreshStudents();
-                                        setStudentEditId(null);
-                                        setStudentEditForm({ full_name: '', email: '', password: '' });
-                                        setSuccess('Étudiant mis à jour.');
-                                      } catch (err) {
-                                        setError(err.response?.data?.message || 'Erreur lors de la mise à jour.');
+                                      setError(''); setSuccess('');
+                                      if (demo) {
+                                        setStudents((prev) => prev.map((x) => (x.id === s.id ? { ...x, ...studentEditForm, password: undefined } : x)));
+                                        setSuccess('Mode démo : modification appliquée localement.');
+                                      } else {
+                                        try {
+                                          await professorService.updateStudent(s.id, {
+                                            full_name: studentEditForm.full_name,
+                                            email: studentEditForm.email,
+                                            ...(studentEditForm.password ? { password: studentEditForm.password } : {}),
+                                          });
+                                          await refreshStudents();
+                                          setSuccess('Étudiant mis à jour.');
+                                        } catch (err) {
+                                          setError(err.response?.data?.message || 'Erreur lors de la mise à jour.');
+                                          return;
+                                        }
                                       }
+                                      setStudentEditId(null);
+                                      setStudentEditForm(emptyStudent);
                                     }}
-                                    className="px-3 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-blue-900 transition-all"
                                   >
                                     Enregistrer
                                   </button>
-                                  <button
-                                    onClick={() => {
-                                      setStudentEditId(null);
-                                      setStudentEditForm({ full_name: '', email: '', password: '' });
-                                    }}
-                                    className="px-3 py-2 rounded-xl bg-gray-100 text-gray-700 text-xs font-bold hover:bg-gray-200 transition-all"
-                                  >
+                                  <button type="button" className="btn-ghost !px-3 !py-1.5 text-xs"
+                                    onClick={() => { setStudentEditId(null); setStudentEditForm(emptyStudent); }}>
                                     Annuler
                                   </button>
                                 </>
                               ) : (
                                 <>
-                                  <button
+                                  <button type="button" className="btn-ghost !px-3 !py-1.5 text-xs"
                                     onClick={() => {
                                       setStudentEditId(s.id);
                                       setStudentEditForm({ full_name: s.full_name || '', email: s.email || '', password: '' });
-                                    }}
-                                    className="px-3 py-2 rounded-xl bg-gray-100 text-gray-700 text-xs font-bold hover:bg-gray-200 transition-all"
-                                  >
+                                    }}>
                                     Modifier
                                   </button>
                                   <button
+                                    type="button"
+                                    className="rounded-xl bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 transition hover:bg-red-100"
                                     onClick={async () => {
-                                      if (!confirm('Supprimer cet étudiant ?')) return;
-                                      setError('');
-                                      setSuccess('');
+                                      if (!window.confirm(`Supprimer ${s.full_name} ?`)) return;
+                                      setError(''); setSuccess('');
+                                      if (demo) {
+                                        setStudents((prev) => prev.filter((x) => x.id !== s.id));
+                                        setSuccess('Mode démo : suppression appliquée localement.');
+                                        return;
+                                      }
                                       try {
                                         await professorService.deleteStudent(s.id);
                                         await refreshStudents();
@@ -416,7 +459,6 @@ const ProfessorDashboard = () => {
                                         setError(err.response?.data?.message || 'Erreur lors de la suppression.');
                                       }
                                     }}
-                                    className="px-3 py-2 rounded-xl bg-red-50 text-red-700 text-xs font-bold hover:bg-red-100 transition-all"
                                   >
                                     Supprimer
                                   </button>
@@ -430,61 +472,50 @@ const ProfessorDashboard = () => {
                   </tbody>
                 </table>
               </div>
-            </div>
+            </section>
           </div>
         );
 
       case 'grades':
         return (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 animate-fade-in">
-            <FormCard title="Saisie des Notes" icon={<FileText size={20} className="text-blue-600" />}>
+          <div className="grid animate-fade-in gap-6 lg:grid-cols-2">
+            <FormCard title="Saisie des notes" icon={<FileText size={18} />}>
               <form
-                onSubmit={(e) => handleFormSubmit(
-                  e,
-                  professorService.upsertGrade,
-                  {
-                    student_id: gradeForm.student_id,
-                    module_id: gradeForm.module_id,
-                    mark: gradeForm.mark,
-                    exam_type: gradeForm.exam_type,
-                    semester: gradeForm.semester
-                  },
-                  () => setGradeForm({ ...gradeForm, mark: '' })
-                )}
                 className="space-y-4"
+                onSubmit={(e) =>
+                  submit(e, professorService.upsertGrade, { ...gradeForm, mark: Number(gradeForm.mark) }, {
+                    reset: () => setGradeForm({ ...gradeForm, mark: '' }),
+                    validate: () => {
+                      const mark = Number(gradeForm.mark);
+                      return Number.isNaN(mark) || mark < 0 || mark > 20
+                        ? 'La note doit être comprise entre 0 et 20.'
+                        : '';
+                    },
+                  })
+                }
               >
-                <FormField label="Étudiant" type="select" required value={gradeForm.student_id} onChange={e => setGradeForm({ ...gradeForm, student_id: e.target.value })} options={studentOptions} />
-                <FormField label="Module" type="select" required value={gradeForm.module_id} onChange={e => setGradeForm({ ...gradeForm, module_id: e.target.value })} options={moduleOptions} />
+                <FormField label="Étudiant" type="select" required value={gradeForm.student_id}
+                  onChange={(e) => setGradeForm({ ...gradeForm, student_id: e.target.value })} options={studentOptions} />
+                <FormField label="Module" type="select" required value={gradeForm.module_id}
+                  onChange={(e) => setGradeForm({ ...gradeForm, module_id: e.target.value })} options={moduleOptions} />
                 <div className="grid grid-cols-2 gap-4">
-                  <FormField label="Note (0-20)" type="number" step="0.25" min="0" max="20" required value={gradeForm.mark} onChange={e => setGradeForm({ ...gradeForm, mark: e.target.value })} placeholder="15.5" />
-                  <FormField label="Type Examen" type="select" value={gradeForm.exam_type} onChange={e => setGradeForm({ ...gradeForm, exam_type: e.target.value })} options={[{ value: 'CC', label: 'CC' }, { value: 'Exam', label: 'Final' }]} />
+                  <FormField label="Note (0–20)" type="number" step="0.25" min="0" max="20" required value={gradeForm.mark}
+                    onChange={(e) => setGradeForm({ ...gradeForm, mark: e.target.value })} placeholder="15.5" />
+                  <FormField label="Type d’évaluation" type="select" value={gradeForm.exam_type}
+                    onChange={(e) => setGradeForm({ ...gradeForm, exam_type: e.target.value })}
+                    options={[{ value: 'CC', label: 'Contrôle continu' }, { value: 'Exam', label: 'Examen final' }]} />
                 </div>
-                <SubmitButton label="Enregistrer la Note" icon={<Save size={18} />} />
+                <FormField label="Semestre" type="select" value={gradeForm.semester}
+                  onChange={(e) => setGradeForm({ ...gradeForm, semester: e.target.value })}
+                  options={[{ value: 'S1', label: 'Semestre 1' }, { value: 'S2', label: 'Semestre 2' }]} />
+                <SubmitButton label="Enregistrer la note" icon={<Save size={18} />} />
               </form>
             </FormCard>
-            <FormCard title="Saisie des Absences" icon={<Clock size={20} className="text-orange-600" />}>
-              <form
-                onSubmit={(e) => handleFormSubmit(
-                  e,
-                  professorService.addAbsence,
-                  {
-                    student_id: absenceForm.student_id,
-                    module_id: absenceForm.module_id,
-                    date: absenceForm.date,
-                    status: absenceForm.status,
-                    reason: absenceForm.reason
-                  },
-                  () => setAbsenceForm({ ...absenceForm, reason: '' })
-                )}
-                className="space-y-4"
-              >
-                <FormField label="Étudiant" type="select" required value={absenceForm.student_id} onChange={e => setAbsenceForm({ ...absenceForm, student_id: e.target.value })} options={studentOptions} />
-                <div className="grid grid-cols-2 gap-4">
-                  <FormField label="Date" type="date" required value={absenceForm.date} onChange={e => setAbsenceForm({ ...absenceForm, date: e.target.value })} />
-                  <FormField label="Statut" type="select" value={absenceForm.status} onChange={e => setAbsenceForm({ ...absenceForm, status: e.target.value })} options={[{ value: 'unjustified', label: 'Non Justifiée' }, { value: 'justified', label: 'Justifiée' }]} />
-                </div>
-                <FormField label="Motif" type="textarea" rows={2} value={absenceForm.reason} onChange={e => setAbsenceForm({ ...absenceForm, reason: e.target.value })} placeholder="Optionnel..." />
-                <SubmitButton label="Enregistrer l'Absence" icon={<Save size={18} />} bgColor="bg-orange-600" hoverColor="hover:bg-orange-700" />
+
+            <FormCard title="Saisie des absences" icon={<Clock size={18} />}>
+              <form className="space-y-4" onSubmit={absenceSubmit}>
+                {absenceFields}
+                <SubmitButton label="Enregistrer l’absence" icon={<Save size={18} />} variant="accent" />
               </form>
             </FormCard>
           </div>
@@ -493,29 +524,10 @@ const ProfessorDashboard = () => {
       case 'attendance':
         return (
           <div className="animate-fade-in">
-            <FormCard title="Update Attendance" icon={<Clock size={20} className="text-orange-600" />}>
-              <form
-                onSubmit={(e) => handleFormSubmit(
-                  e,
-                  professorService.addAbsence,
-                  {
-                    student_id: absenceForm.student_id,
-                    module_id: absenceForm.module_id,
-                    date: absenceForm.date,
-                    status: absenceForm.status,
-                    reason: absenceForm.reason
-                  },
-                  () => setAbsenceForm({ ...absenceForm, reason: '' })
-                )}
-                className="space-y-4 max-w-2xl"
-              >
-                <FormField label="Étudiant" type="select" required value={absenceForm.student_id} onChange={e => setAbsenceForm({ ...absenceForm, student_id: e.target.value })} options={studentOptions} />
-                <div className="grid grid-cols-2 gap-4">
-                  <FormField label="Date" type="date" required value={absenceForm.date} onChange={e => setAbsenceForm({ ...absenceForm, date: e.target.value })} />
-                  <FormField label="Statut" type="select" value={absenceForm.status} onChange={e => setAbsenceForm({ ...absenceForm, status: e.target.value })} options={[{ value: 'unjustified', label: 'Non Justifiée' }, { value: 'justified', label: 'Justifiée' }]} />
-                </div>
-                <FormField label="Motif" type="textarea" rows={2} value={absenceForm.reason} onChange={e => setAbsenceForm({ ...absenceForm, reason: e.target.value })} placeholder="Optionnel..." />
-                <SubmitButton label="Enregistrer l'Absence" icon={<Save size={18} />} bgColor="bg-orange-600" hoverColor="hover:bg-orange-700" />
+            <FormCard title="Mettre à jour l’assiduité" icon={<Clock size={18} />} maxWidth="max-w-2xl">
+              <form className="space-y-4" onSubmit={absenceSubmit}>
+                {absenceFields}
+                <SubmitButton label="Enregistrer l’absence" icon={<Save size={18} />} variant="accent" />
               </form>
             </FormCard>
           </div>
@@ -524,23 +536,38 @@ const ProfessorDashboard = () => {
       case 'schedule':
         return (
           <div className="animate-fade-in">
-            <FormCard title="Gestion de l'Emploi du Temps" icon={<Calendar size={20} className="text-blue-600" />}>
+            <FormCard title="Ajouter une séance" icon={<Calendar size={18} />}>
               <form
-                onSubmit={(e) => handleFormSubmit(
-                  e,
-                  professorService.addSchedule,
-                  calendarForm,
-                  () => setCalendarForm({ ...calendarForm, room: '' })
-                )}
-                className="grid grid-cols-1 md:grid-cols-3 gap-6"
+                className="grid gap-5 md:grid-cols-3"
+                onSubmit={(e) =>
+                  submit(e, professorService.addSchedule, calendarForm, {
+                    reset: () => setCalendarForm({ ...calendarForm, room: '' }),
+                    validate: () =>
+                      calendarForm.end_time <= calendarForm.start_time
+                        ? 'L’heure de fin doit être après l’heure de début.'
+                        : '',
+                  })
+                }
               >
-                <FormField label="Module" type="select" required value={calendarForm.module_id} onChange={e => setCalendarForm({ ...calendarForm, module_id: e.target.value })} options={[{ value: '', label: 'Sélectionner' }, ...modules.map(m => ({ value: m.id, label: m.name }))]} />
-                <FormField label="Jour" type="select" value={calendarForm.day} onChange={e => setCalendarForm({ ...calendarForm, day: e.target.value })} options={[{ value: 'Monday', label: 'Lundi' }, { value: 'Tuesday', label: 'Mardi' }, { value: 'Wednesday', label: 'Mercredi' }, { value: 'Thursday', label: 'Jeudi' }, { value: 'Friday', label: 'Vendredi' }]} />
-                <FormField label="Début" type="select" value={calendarForm.start_time} onChange={e => setCalendarForm({ ...calendarForm, start_time: e.target.value })} options={[{ value: '08:30', label: '08:30' }, { value: '10:30', label: '10:30' }, { value: '13:30', label: '13:30' }, { value: '15:30', label: '15:30' }]} />
-                <FormField label="Fin" type="select" value={calendarForm.end_time} onChange={e => setCalendarForm({ ...calendarForm, end_time: e.target.value })} options={[{ value: '10:20', label: '10:20' }, { value: '12:20', label: '12:20' }, { value: '15:20', label: '15:20' }, { value: '17:20', label: '17:20' }]} />
-                <FormField label="Salle" type="text" required value={calendarForm.room} onChange={e => setCalendarForm({ ...calendarForm, room: e.target.value })} placeholder="Ex: Salle 104" />
+                <FormField label="Module" type="select" required value={calendarForm.module_id}
+                  onChange={(e) => setCalendarForm({ ...calendarForm, module_id: e.target.value })} options={moduleOptions} />
+                <FormField label="Jour" type="select" value={calendarForm.day}
+                  onChange={(e) => setCalendarForm({ ...calendarForm, day: e.target.value })}
+                  options={[
+                    { value: 'Monday', label: 'Lundi' }, { value: 'Tuesday', label: 'Mardi' },
+                    { value: 'Wednesday', label: 'Mercredi' }, { value: 'Thursday', label: 'Jeudi' },
+                    { value: 'Friday', label: 'Vendredi' },
+                  ]} />
+                <FormField label="Salle" required value={calendarForm.room}
+                  onChange={(e) => setCalendarForm({ ...calendarForm, room: e.target.value })} placeholder="Ex : Salle 104" />
+                <FormField label="Début" type="select" value={calendarForm.start_time}
+                  onChange={(e) => setCalendarForm({ ...calendarForm, start_time: e.target.value })}
+                  options={['08:30', '10:30', '13:30', '15:30'].map((t) => ({ value: t, label: t }))} />
+                <FormField label="Fin" type="select" value={calendarForm.end_time}
+                  onChange={(e) => setCalendarForm({ ...calendarForm, end_time: e.target.value })}
+                  options={['10:20', '12:20', '15:20', '17:20'].map((t) => ({ value: t, label: t }))} />
                 <div className="flex items-end">
-                  <SubmitButton label="Ajouter Séance" icon={<Plus size={18} />} />
+                  <SubmitButton label="Ajouter la séance" icon={<Plus size={18} />} />
                 </div>
               </form>
             </FormCard>
@@ -550,20 +577,27 @@ const ProfessorDashboard = () => {
       case 'announcements':
         return (
           <div className="animate-fade-in">
-            <FormCard title="Publier une Annonce" icon={<Megaphone size={20} className="text-yellow-600" />} maxWidth="max-w-2xl mx-auto">
+            <FormCard title="Publier une annonce" icon={<Megaphone size={18} />} maxWidth="mx-auto max-w-2xl">
               <form
-                onSubmit={(e) => handleFormSubmit(
-                  e,
-                  professorService.addAnnouncement,
-                  announcementForm,
-                  () => setAnnouncementForm({ title: '', content: '', type: 'general' })
-                )}
                 className="space-y-4"
+                onSubmit={(e) =>
+                  submit(e, professorService.addAnnouncement, announcementForm, {
+                    reset: () => setAnnouncementForm({ title: '', content: '', type: 'general' }),
+                  })
+                }
               >
-                <FormField label="Titre de l'annonce" type="text" required value={announcementForm.title} onChange={e => setAnnouncementForm({ ...announcementForm, title: e.target.value })} placeholder="Ex: Report d'examen" />
-                <FormField label="Type d'annonce" type="select" value={announcementForm.type} onChange={e => setAnnouncementForm({ ...announcementForm, type: e.target.value })} options={[{ value: 'general', label: 'Général' }, { value: 'exam', label: 'Examen' }, { value: 'event', label: 'Événement' }]} />
-                <FormField label="Message" type="textarea" required rows={4} value={announcementForm.content} onChange={e => setAnnouncementForm({ ...announcementForm, content: e.target.value })} placeholder="Détails de l'annonce..." />
-                <SubmitButton label="Publier l'Annonce" icon={<Megaphone size={18} />} bgColor="bg-yellow-500" hoverColor="hover:bg-yellow-600" />
+                <FormField label="Titre de l’annonce" required value={announcementForm.title}
+                  onChange={(e) => setAnnouncementForm({ ...announcementForm, title: e.target.value })} placeholder="Ex : Report d’examen" />
+                <FormField label="Type d’annonce" type="select" value={announcementForm.type}
+                  onChange={(e) => setAnnouncementForm({ ...announcementForm, type: e.target.value })}
+                  options={[
+                    { value: 'general', label: 'Général' },
+                    { value: 'exam', label: 'Examen / rattrapage' },
+                    { value: 'event', label: 'Événement' },
+                  ]} />
+                <FormField label="Message" type="textarea" required rows={4} value={announcementForm.content}
+                  onChange={(e) => setAnnouncementForm({ ...announcementForm, content: e.target.value })} placeholder="Détails de l’annonce…" />
+                <SubmitButton label="Publier l’annonce" icon={<Megaphone size={18} />} variant="accent" />
               </form>
             </FormCard>
           </div>
@@ -572,20 +606,27 @@ const ProfessorDashboard = () => {
       case 'discipline':
         return (
           <div className="animate-fade-in">
-            <FormCard title="Mesure Disciplinaire" icon={<ShieldAlert size={20} className="text-red-600" />} maxWidth="max-w-2xl mx-auto">
+            <FormCard title="Mesure disciplinaire" icon={<ShieldAlert size={18} />} maxWidth="mx-auto max-w-2xl">
               <form
-                onSubmit={(e) => handleFormSubmit(
-                  e,
-                  professorService.addDiscipline,
-                  disciplineForm,
-                  () => setDisciplineForm({ ...disciplineForm, reason: '' })
-                )}
                 className="space-y-4"
+                onSubmit={(e) =>
+                  submit(e, professorService.addDiscipline, disciplineForm, {
+                    reset: () => setDisciplineForm({ student_id: '', type: 'warning', reason: '' }),
+                  })
+                }
               >
-                <FormField label="Étudiant concerné" type="select" required value={disciplineForm.student_id} onChange={e => setDisciplineForm({ ...disciplineForm, student_id: e.target.value })} options={[{ value: '', label: 'Sélectionner' }, ...students.map(s => ({ value: s.id, label: s.full_name }))]} />
-                <FormField label="Nature de la mesure" type="select" value={disciplineForm.type} onChange={e => setDisciplineForm({ ...disciplineForm, type: e.target.value })} options={[{ value: 'warning', label: 'Avertissement' }, { value: 'remark', label: 'Remarque' }, { value: 'suspension', label: 'Exclusion temporaire' }]} />
-                <FormField label="Motif détaillé" type="textarea" required rows={4} value={disciplineForm.reason} onChange={e => setDisciplineForm({ ...disciplineForm, reason: e.target.value })} placeholder="Raison de la sanction..." />
-                <SubmitButton label="Enregistrer la Sanction" icon={<ShieldAlert size={18} />} bgColor="bg-red-600" hoverColor="hover:bg-red-700" />
+                <FormField label="Étudiant concerné" type="select" required value={disciplineForm.student_id}
+                  onChange={(e) => setDisciplineForm({ ...disciplineForm, student_id: e.target.value })} options={studentOptions} />
+                <FormField label="Nature de la mesure" type="select" value={disciplineForm.type}
+                  onChange={(e) => setDisciplineForm({ ...disciplineForm, type: e.target.value })}
+                  options={[
+                    { value: 'warning', label: 'Avertissement' },
+                    { value: 'remark', label: 'Remarque' },
+                    { value: 'suspension', label: 'Exclusion temporaire' },
+                  ]} />
+                <FormField label="Motif détaillé" type="textarea" required rows={4} value={disciplineForm.reason}
+                  onChange={(e) => setDisciplineForm({ ...disciplineForm, reason: e.target.value })} placeholder="Raison de la mesure…" />
+                <SubmitButton label="Enregistrer la mesure" icon={<ShieldAlert size={18} />} variant="danger" />
               </form>
             </FormCard>
           </div>
@@ -597,44 +638,49 @@ const ProfessorDashboard = () => {
   };
 
   return (
-    <div className="flex h-screen bg-[#f8fafc] font-sans">
-      {/* Sidebar */}
+    <div className="flex h-screen overflow-hidden bg-cream">
       <ProfessorSidebar
         activeTab={activeTab}
         onTabChange={(tab) => { setActiveTab(tab); setError(''); setSuccess(''); }}
         onLogout={handleLogout}
         sidebarOpen={sidebarOpen}
-        onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
-        user={user}
+        onToggleSidebar={() => setSidebarOpen((v) => !v)}
+        onCloseSidebar={() => setSidebarOpen(false)}
       />
 
-      {/* Main Content */}
-      <main className="flex-1 overflow-y-auto">
-        {/* Header */}
-        <header className="bg-white border-b border-gray-100 px-6 lg:px-10 py-5 sticky top-0 z-30 shadow-sm">
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-xl font-bold text-primary capitalize">
-                {activeTab === 'home' ? 'Dashboard' : activeTab === 'grades' ? 'Grades & Attendance' : activeTab === 'attendance' ? 'Update Attendance' : activeTab === 'schedule' ? 'Schedule' : activeTab === 'announcements' ? 'Announcements' : activeTab === 'discipline' ? 'Discipline' : activeTab === 'modules' ? 'My Modules' : 'Dashboard'}
-              </h1>
-              <p className="text-xs text-gray-400 mt-0.5">Academic Year 2025/2026</p>
-            </div>
+      <main className="min-w-0 flex-1 overflow-y-auto">
+        <header className="sticky top-0 z-30 border-b border-primary-900/10 bg-cream/90 px-5 py-4 pl-16 backdrop-blur lg:px-8 lg:pl-8">
+          <nav aria-label="Fil d’Ariane" className="flex items-center gap-1.5 text-xs font-medium text-muted">
+            <Home size={14} aria-hidden />
+            <span>Espace enseignant</span>
+            <span aria-hidden>/</span>
+            <span className="font-bold text-accent-dark">{tabTitles[activeTab]}</span>
+          </nav>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+            <h1 className="font-display text-2xl font-bold text-primary">{tabTitles[activeTab]}</h1>
             <div className="flex items-center gap-3">
-              <span className="text-sm text-gray-500 font-medium hidden md:block">
-                {user?.full_name || 'Professor'}
+              <span className="hidden text-sm font-medium text-muted md:block">{displayName} · 2025/2026</span>
+              {demo && (
+                <span className="rounded-full bg-accent px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-white">Démo</span>
+              )}
+              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-sm font-bold text-cream shadow-card" title={displayName}>
+                {initialsOf(displayName, 'EN')}
               </span>
-              <div className="w-10 h-10 rounded-full bg-primary flex items-center justify-center text-white text-sm font-bold shadow-md">
-                {user?.full_name ? user.full_name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) : 'PR'}
-              </div>
             </div>
           </div>
         </header>
 
-        {/* Content */}
-        <div className="p-6 lg:p-10">
-          <AlertMessage type="error" message={error} />
-          <AlertMessage type="success" message={success} />
-          {renderContent()}
+        <div className="mx-auto max-w-6xl p-5 lg:p-8">
+          {loading ? (
+            <LoadingSpinner label="Chargement de l’espace enseignant…" />
+          ) : (
+            <>
+              {demo && <DemoBanner onRetry={isDemoSession() ? undefined : load} />}
+              <AlertMessage type="error" message={error} onDismiss={() => setError('')} />
+              <AlertMessage type="success" message={success} onDismiss={() => setSuccess('')} />
+              {renderContent()}
+            </>
+          )}
         </div>
       </main>
     </div>

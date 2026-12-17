@@ -1,89 +1,95 @@
-import React from 'react';
 import { Home, BookOpen, FileText, Clock, Calendar, Megaphone, ShieldAlert, LogOut, Menu, X, Users } from 'lucide-react';
-import emsiLogo from '../assets/emsi_logo.png';
+import emsiLogo from '../assets/app_logo_emsi.png';
 
 const navItems = [
-  { id: 'home', label: 'Home', icon: <Home size={20} /> },
-  { id: 'students', label: 'Gérer Étudiants', icon: <Users size={20} /> },
-  { id: 'modules', label: 'My Modules', icon: <BookOpen size={20} /> },
-  { id: 'grades', label: 'Add/Edit Grade', icon: <FileText size={20} /> },
-  { id: 'attendance', label: 'Update Attendance', icon: <Clock size={20} /> },
-  { id: 'schedule', label: 'View Schedule', icon: <Calendar size={20} /> },
-  { id: 'announcements', label: 'Announcements', icon: <Megaphone size={20} /> },
-  { id: 'discipline', label: 'Discipline', icon: <ShieldAlert size={20} /> },
+  { id: 'home', label: 'Accueil', icon: <Home size={19} /> },
+  { id: 'students', label: 'Gérer les étudiants', icon: <Users size={19} /> },
+  { id: 'modules', label: 'Mes modules', icon: <BookOpen size={19} /> },
+  { id: 'grades', label: 'Notes & absences', icon: <FileText size={19} /> },
+  { id: 'attendance', label: 'Assiduité', icon: <Clock size={19} /> },
+  { id: 'schedule', label: 'Emploi du temps', icon: <Calendar size={19} /> },
+  { id: 'announcements', label: 'Annonces', icon: <Megaphone size={19} /> },
+  { id: 'discipline', label: 'Discipline', icon: <ShieldAlert size={19} /> },
 ];
 
-const ProfessorSidebar = ({ activeTab, onTabChange, onLogout, sidebarOpen, onToggleSidebar, user }) => {
-  const initials = user?.full_name
-    ? user.full_name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
-    : 'PR';
+const ProfessorSidebar = ({ activeTab, onTabChange, onLogout, sidebarOpen, onToggleSidebar, onCloseSidebar }) => {
+  const close = onCloseSidebar || (() => sidebarOpen && onToggleSidebar());
 
   return (
     <>
-      {/* Mobile Toggle */}
       <button
+        type="button"
         onClick={onToggleSidebar}
-        className="lg:hidden fixed top-4 left-4 z-50 p-2.5 bg-[#1B72D2] text-white rounded-xl shadow-lg"
+        aria-label={sidebarOpen ? 'Fermer le menu' : 'Ouvrir le menu'}
+        aria-expanded={sidebarOpen}
+        className="fixed left-4 top-4 z-50 rounded-xl bg-primary p-2.5 text-cream shadow-lift lg:hidden"
       >
         {sidebarOpen ? <X size={22} /> : <Menu size={22} />}
       </button>
 
-      {/* Mobile Overlay */}
       {sidebarOpen && (
         <div
-          className="lg:hidden fixed inset-0 bg-black/40 z-40 backdrop-blur-sm"
-          onClick={onToggleSidebar}
+          className="fixed inset-0 z-40 bg-primary-950/50 backdrop-blur-sm lg:hidden"
+          onClick={close}
+          aria-hidden
         />
       )}
 
-      {/* Sidebar */}
-      <aside className={`fixed lg:static inset-y-0 left-0 z-50 w-72 bg-[#1B72D2] text-white flex flex-col shadow-2xl transform transition-transform duration-300 ease-in-out ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
-
-        {/* Logo Section */}
-        <div className="w-full flex flex-col items-center justify-center py-4 px-2 border-b border-white/10">
-          <div className="w-full max-w-[140px] flex items-center justify-center">
-            <img
-              src={emsiLogo}
-              alt="EMSI Logo"
-              className="w-full h-auto object-contain"
-            />
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 flex w-72 shrink-0 flex-col bg-primary text-cream shadow-lift transition-transform duration-300 lg:static ${
+          sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+        }`}
+      >
+        <div className="border-b border-cream/10 px-6 pb-5 pt-6">
+          <div>
+            <img src={emsiLogo} alt="EMSI" className="mx-auto h-10 w-auto object-contain" />
           </div>
-          <div className="mt-2 text-center">
-            <h2 className="text-[11px] font-extrabold text-white uppercase tracking-[0.2em] leading-tight">Portail Enseignant</h2>
-            <p className="text-[9px] text-blue-300/60 italic font-medium">EMSI - 3ème Année IIR</p>
-          </div>
+          <p className="mt-4 text-center text-[11px] font-extrabold uppercase tracking-[0.22em]">
+            Portail Enseignant
+          </p>
+          <p className="mt-1 text-center text-[11px] text-cream/60">
+            Ingénierie Informatique et Réseaux
+          </p>
         </div>
 
-        {/* Navigation */}
-        <nav className="flex-1 mt-4 px-4 overflow-y-auto">
+        <nav className="flex-1 overflow-y-auto px-4 py-5" aria-label="Navigation enseignant">
           <div className="space-y-1">
-            {navItems.map((item) => (
-              <button
-                key={item.id}
-                onClick={() => {
-                  onTabChange(item.id);
-                  onToggleSidebar();
-                }}
-                className={`w-full flex items-center gap-3 py-3 px-4 rounded-2xl transition-all text-sm font-medium ${activeTab === item.id
-                  ? 'bg-white text-[#1B72D2] shadow-md'
-                  : 'hover:bg-white/10 text-white hover:text-white'
+            {navItems.map((item) => {
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => {
+                    onTabChange(item.id);
+                    close();
+                  }}
+                  className={`relative flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm transition ${
+                    active
+                      ? 'bg-cream font-semibold text-primary shadow-card'
+                      : 'text-cream/85 hover:bg-cream/10 hover:text-cream'
                   }`}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </button>
-            ))}
+                >
+                  {active && (
+                    <span className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r bg-accent" aria-hidden />
+                  )}
+                  <span className={active ? 'text-accent' : 'text-cream/60'}>{item.icon}</span>
+                  <span className="min-w-0 truncate">{item.label}</span>
+                </button>
+              );
+            })}
           </div>
         </nav>
 
-        {/* Logout */}
-        <div className="px-4 pb-6">
+        <div className="border-t border-cream/10 p-4">
           <button
+            type="button"
             onClick={onLogout}
-            className="w-full flex items-center gap-3 py-3 px-4 rounded-2xl text-red-300/80 hover:bg-red-500/10 hover:text-red-200 transition-all text-sm font-medium"
+            className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-cream/80 transition hover:bg-accent/15 hover:text-cream"
           >
-            <LogOut size={20} />
-            <span>Déconnexion</span>
+            <LogOut size={18} aria-hidden />
+            Déconnexion
           </button>
         </div>
       </aside>

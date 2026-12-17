@@ -3,11 +3,19 @@ const { User } = require('../models');
 
 const authMiddleware = async (req, res, next) => {
   try {
-    let token = req.cookies.token;
+    if (!process.env.JWT_SECRET) {
+      console.error('JWT_SECRET is not configured.');
+      return res.status(500).json({
+        success: false,
+        message: 'Server authentication is not configured.'
+      });
+    }
 
-    // Also check for Authorization header
-    if (!token && req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
-      token = req.headers.authorization.split(' ')[1];
+    let token = req.cookies && req.cookies.token;
+
+    const authorization = req.headers.authorization;
+    if (!token && typeof authorization === 'string' && authorization.startsWith('Bearer ')) {
+      token = authorization.slice('Bearer '.length).trim();
     }
 
     if (!token) {
@@ -18,6 +26,10 @@ const authMiddleware = async (req, res, next) => {
     }
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    if (!decoded || !Number.isInteger(decoded.id)) {
+      return res.status(401).json({ success: false, message: 'Invalid token.' });
+    }
+
     const user = await User.findByPk(decoded.id, {
       attributes: { exclude: ['password'] }
     });
@@ -30,24 +42,16 @@ const authMiddleware = async (req, res, next) => {
     }
 
     req.user = user;
-    next();
+    return next();
   } catch (error) {
-    if (error.name === 'JsonWebTokenError') {
-      return res.status(401).json({
-        success: false,
-        message: 'Invalid token.'
-      });
-    }
-
     if (error.name === 'TokenExpiredError') {
-      return res.status(401).json({
-        success: false,
-        message: 'Token expired.'
-      });
+      return res.status(401).json({ success: false, message: 'Token expired.' });
     }
-
+    if (error.name === 'JsonWebTokenError' || error.name === 'NotBeforeError') {
+      return res.status(401).json({ success: false, message: 'Invalid token.' });
+    }
     console.error('Auth middleware error:', error);
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: 'Server error in authentication.'
     });

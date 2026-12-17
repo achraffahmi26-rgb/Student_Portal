@@ -1,77 +1,98 @@
-import React from 'react';
-import { LogOut, Menu } from 'lucide-react';
+import { LogOut, Menu, X } from 'lucide-react';
 
-const Sidebar = ({ logo, menuCategories, activeTab, onTabChange, onLogout, sidebarOpen, onToggleSidebar }) => {
+/**
+ * Student sidebar. On mobile it becomes a drawer; selecting an item closes
+ * the drawer (previously it toggled it, which could reopen it on desktop).
+ */
+const Sidebar = ({ menuCategories, activeTab, onTabChange, onLogout, sidebarOpen, onToggleSidebar, onCloseSidebar, profile, onProfile }) => {
+  const close = onCloseSidebar || (() => sidebarOpen && onToggleSidebar());
+
   return (
     <>
-      {/* Mobile Menu Button */}
       <button
+        type="button"
         onClick={onToggleSidebar}
-        className="lg:hidden fixed top-4 left-4 z-50 p-2 bg-[#1B72D2] text-white rounded-lg shadow-lg"
+        aria-label={sidebarOpen ? 'Fermer le menu' : 'Ouvrir le menu'}
+        aria-expanded={sidebarOpen}
+        className="fixed left-4 top-3 z-50 rounded-lg p-2 text-white lg:hidden"
       >
-        <Menu size={24} />
+        {sidebarOpen ? <X size={22} /> : <Menu size={22} />}
       </button>
 
-      {/* Sidebar Overlay for Mobile */}
       {sidebarOpen && (
         <div
-          className="lg:hidden fixed inset-0 bg-black bg-opacity-50 z-40"
-          onClick={onToggleSidebar}
+          className="fixed inset-0 z-40 bg-primary-950/50 backdrop-blur-sm lg:hidden"
+          onClick={close}
+          aria-hidden
         />
       )}
 
-      {/* Sidebar */}
-      <aside className={`fixed lg:static inset-y-0 left-0 z-50 w-72 bg-[#1B72D2] text-white flex flex-col shadow-xl transform transition-transform duration-300 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
-        {/* Logo Section */}
-        <div className="w-full flex flex-col items-center justify-center py-4 px-2 border-b border-white/10">
-          <div className="w-full max-w-[140px] flex items-center justify-center">
-            <img src={logo} alt="EMSI Logo" className="w-full h-auto object-contain" />
-          </div>
-          <div className="mt-2 text-center">
-            <h2 className="text-[11px] font-extrabold text-white uppercase tracking-[0.2em] leading-tight">
-              Portail Étudiant
-            </h2>
-            <p className="text-[9px] text-blue-300/60 italic font-medium">EMSI - 3ème Année IIR</p>
-          </div>
-        </div>
+      <aside
+        className={`fixed bottom-0 left-0 top-16 z-50 flex min-h-0 w-72 shrink-0 flex-col border-r border-gray-200 bg-white text-gray-900 shadow-lift lg:shadow-none transition-transform duration-300 lg:static ${
+          sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+        }`}
+      >
 
-        {/* Navigation Menu */}
-        <nav className="flex-1 mt-6 px-6 overflow-y-auto">
+        <nav className="min-h-0 flex-1 overflow-y-auto px-4 py-5" aria-label="Navigation étudiant">
           {menuCategories.map((category) => (
-            <div key={category.title} className="mb-8">
-              <h3 className="text-xs font-semibold text-white uppercase tracking-wider mb-4 px-2">
+            <div key={category.title} className="mb-6 last:mb-0">
+              <h3 className="mb-2 px-3 text-[11px] font-bold uppercase tracking-[0.18em] text-gray-900">
                 {category.title}
               </h3>
               <div className="space-y-1">
-                {category.items.map((item) => (
-                  <button
-                    key={item.id}
-                    onClick={() => {
-                      onTabChange(item.id);
-                      onToggleSidebar();
-                    }}
-                    className={`w-full flex items-center gap-3 py-3 px-6 rounded-lg transition-all text-sm ${activeTab === item.id
-                      ? 'bg-white text-[#1B72D2] shadow-md font-medium border-l-4 border-yellow-400'
-                      : 'hover:bg-white/10 text-white hover:text-white'
+                {category.items.map((item) => {
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-current={active ? 'page' : undefined}
+                      onClick={() => {
+                        onTabChange(item.id);
+                        close();
+                      }}
+                      className={`relative flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm transition ${
+                        active
+                          ? 'bg-primary-50 font-semibold text-gray-900 shadow-[inset_3px_0_0_#148a55]'
+                          : 'text-gray-800 hover:bg-gray-50'
                       }`}
-                  >
-                    {item.icon}
-                    <span className="font-medium">{item.label}</span>
-                  </button>
-                ))}
+                    >
+                      <span className={active ? 'text-primary' : 'text-gray-700'}>{item.icon}</span>
+                      <span className="min-w-0 truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           ))}
         </nav>
 
-        {/* Logout Button */}
-        <button
-          onClick={onLogout}
-          className="m-6 flex items-center gap-3 text-red-300/70 hover:text-red-100 border-t border-white/10 pt-6 transition-colors"
-        >
-          <LogOut size={20} />
-          <span className="font-medium">Déconnexion</span>
-        </button>
+        <div className="shrink-0 border-t border-gray-200 p-4">
+          {profile && (
+            <button
+              type="button"
+              onClick={() => { onProfile?.(); close(); }}
+              className="mb-1 flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left transition hover:bg-gray-50"
+              aria-label="Mon profil"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-white">
+                {profile.initials}
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-semibold text-gray-900">{profile.name}</span>
+                {profile.subtitle && <span className="block truncate text-xs text-gray-500">{profile.subtitle}</span>}
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onLogout}
+            className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-accent-dark transition hover:bg-red-50"
+          >
+            <LogOut size={18} aria-hidden />
+            Déconnexion
+          </button>
+        </div>
       </aside>
     </>
   );

@@ -1,4 +1,5 @@
 const { Grade, Module, User } = require('../models');
+const { toPositiveInt, sendSequelizeClientError } = require('../utils/validation');
 
 const isValidNumber = (value) => typeof value === 'number' && Number.isFinite(value);
 
@@ -17,6 +18,9 @@ const getStudentGrades = async (req, res) => {
     const studentId = req.user.id;
     const { semester } = req.query;
 
+    if (semester && !['S1', 'S2'].includes(semester)) {
+      return res.status(400).json({ success: false, message: 'semester must be S1 or S2.' });
+    }
     const whereCondition = { student_id: studentId };
     if (semester) {
       whereCondition.semester = semester;
@@ -37,13 +41,16 @@ const getStudentGrades = async (req, res) => {
     // Calculate averages
     const moduleAverages = {};
     grades.forEach(grade => {
-      const moduleId = grade.module.id;
+      if (!grade.module) return;
+      // Group per module AND semester so S1/S2 marks are not averaged together.
+      const moduleId = `${grade.module.id}-${grade.semester}`;
       if (!moduleAverages[moduleId]) {
         moduleAverages[moduleId] = {
           module: grade.module,
+          semester: grade.semester,
           grades: [],
           average: 0,
-          coefficient: grade.module.coefficient
+          coefficient: parseFloat(grade.module.coefficient) || 0
         };
       }
       moduleAverages[moduleId].grades.push(grade);
@@ -100,8 +107,17 @@ const getAllGrades = async (req, res) => {
   try {
     const { module_id, semester } = req.query;
 
+    if (semester && !['S1', 'S2'].includes(semester)) {
+      return res.status(400).json({ success: false, message: 'semester must be S1 or S2.' });
+    }
     const whereCondition = {};
-    if (module_id) whereCondition.module_id = module_id;
+    if (module_id) {
+      const parsedModuleId = toPositiveInt(module_id);
+      if (!parsedModuleId) {
+        return res.status(400).json({ success: false, message: 'module_id must be a positive integer.' });
+      }
+      whereCondition.module_id = parsedModuleId;
+    }
     if (semester) whereCondition.semester = semester;
 
     const grades = await Grade.findAll({
@@ -137,7 +153,9 @@ const getAllGrades = async (req, res) => {
 // Add or update grade
 const upsertGrade = async (req, res) => {
   try {
-    const { student_id, module_id, mark, exam_type, semester } = req.body;
+    const { mark, exam_type, semester } = req.body || {};
+    const student_id = toPositiveInt(req.body && req.body.student_id);
+    const module_id = toPositiveInt(req.body && req.body.module_id);
 
     if (!student_id || !module_id) {
       return res.status(400).json({
@@ -209,6 +227,7 @@ const upsertGrade = async (req, res) => {
       data: grade
     });
   } catch (error) {
+    if (sendSequelizeClientError(res, error)) return undefined;
     console.error('Upsert grade error:', error);
     res.status(500).json({
       success: false,

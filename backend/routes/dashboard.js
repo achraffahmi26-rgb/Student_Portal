@@ -1,317 +1,149 @@
 const express = require('express');
 const router = express.Router();
-const { sequelize } = require('../config/database');
-const jwt = require('jsonwebtoken');
+const authMiddleware = require('../middleware/auth');
+const roleCheck = require('../middleware/roleCheck');
+const { Grade, Absence, Schedule, Module, User } = require('../models');
 
-// Middleware to verify JWT token
-const authenticateToken = (req, res, next) => {
-  const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
+// Student dashboard backed by the real Sequelize models.
+//
+// The previous version queried separate raw-SQL tables
+// (grades/attendance/schedule) that the rest of the app never writes to,
+// read req.user.userId while login tokens carry { id }, destructured
+// { sequelize } from a module that exports the instance directly, and
+// inserted invented sample grades/attendance/schedule rows on GET when
+// a student had no data. This version returns the student's real data
+// (empty arrays when there is none) in the same response shape.
+router.use(authMiddleware, roleCheck(['student']));
 
-  if (!token) {
-    return res.status(401).json({ success: false, message: 'Access token required' });
-  }
-
-  jwt.verify(token, process.env.JWT_SECRET, (err, user) => {
-    if (err) {
-      return res.status(403).json({ success: false, message: 'Invalid token' });
-    }
-    req.user = user;
-    next();
-  });
+const ACADEMIC_YEAR = process.env.ACADEMIC_YEAR || '2025/2026';
+const DAY_FR = {
+  Monday: 'Lundi',
+  Tuesday: 'Mardi',
+  Wednesday: 'Mercredi',
+  Thursday: 'Jeudi',
+  Friday: 'Vendredi',
+  Saturday: 'Samedi'
 };
+const DAY_ORDER = Object.keys(DAY_FR);
 
-// Get student's grades
-router.get('/grades', authenticateToken, async (req, res) => {
+// GET /api/dashboard/grades
+router.get('/grades', async (req, res) => {
   try {
-    const [grades] = await sequelize.query(`
-      SELECT 
-        module_name,
-        module_code,
-        control_1,
-        control_2,
-        exam,
-        average,
-        coefficient,
-        semester,
-        academic_year
-      FROM grades 
-      WHERE student_id = :studentId AND academic_year = '2025/2026'
-      ORDER BY semester, module_name
-    `, {
-      replacements: { studentId: req.user.userId }
+    const rows = await Grade.findAll({
+      where: { student_id: req.user.id },
+      include: [{ model: Module, as: 'module', attributes: ['id', 'code', 'name', 'coefficient'] }],
+      order: [['semester', 'ASC'], ['createdAt', 'ASC']]
     });
 
-    // If no grades found, insert sample data for IIR 3rd year student
-    if (grades.length === 0) {
-      await insertSampleGrades(req.user.userId);
+    const byModuleSemester = new Map();
+    rows.forEach((grade) => {
+      if (!grade.module) return;
+      const key = `${grade.module_id}-${grade.semester}`;
+      if (!byModuleSemester.has(key)) {
+        byModuleSemester.set(key, {
+          module_name: grade.module.name,
+          module_code: grade.module.code,
+          control_1: null,
+          control_2: null,
+          exam: null,
+          average: null,
+          coefficient: parseFloat(grade.module.coefficient),
+          semester: grade.semester,
+          academic_year: ACADEMIC_YEAR,
+          _cc: []
+        });
+      }
+      const entry = byModuleSemester.get(key);
+      if (grade.exam_type === 'CC') entry._cc.push(parseFloat(grade.mark));
+      if (grade.exam_type === 'Exam') entry.exam = parseFloat(grade.mark);
+    });
 
-      // Fetch again after inserting
-      const [newGrades] = await sequelize.query(`
-        SELECT 
-          module_name,
-          module_code,
-          control_1,
-          control_2,
-          exam,
-          average,
-          coefficient,
-          semester,
-          academic_year
-        FROM grades 
-        WHERE student_id = :studentId AND academic_year = '2025/2026'
-        ORDER BY semester, module_name
-      `, {
-        replacements: { studentId: req.user.userId }
-      });
+    const grades = [...byModuleSemester.values()].map((entry) => {
+      const cc = entry._cc;
+      entry.control_1 = cc.length > 0 ? cc[0] : null;
+      entry.control_2 = cc.length > 1 ? cc[1] : null;
+      const ccAverage = cc.length > 0 ? cc.reduce((sum, m) => sum + m, 0) / cc.length : null;
+      if (ccAverage !== null && entry.exam !== null) {
+        entry.average = Number((ccAverage * 0.4 + entry.exam * 0.6).toFixed(2));
+      } else if (entry.exam !== null) {
+        entry.average = entry.exam;
+      } else if (ccAverage !== null) {
+        entry.average = Number(ccAverage.toFixed(2));
+      }
+      delete entry._cc;
+      return entry;
+    }).sort((a, b) => a.semester.localeCompare(b.semester)
+      || a.module_name.localeCompare(b.module_name));
 
-      res.json({
-        success: true,
-        data: { grades: newGrades }
-      });
-    } else {
-      res.json({
-        success: true,
-        data: { grades }
-      });
-    }
+    return res.json({ success: true, data: { grades } });
   } catch (error) {
-    console.error('Error fetching grades:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error',
-      error: error.message
-    });
+    console.error('Dashboard grades error:', error);
+    return res.status(500).json({ success: false, message: 'Server error fetching grades.' });
   }
 });
 
-// Get student's attendance
-router.get('/attendance', authenticateToken, async (req, res) => {
+// GET /api/dashboard/attendance
+router.get('/attendance', async (req, res) => {
   try {
-    const [attendance] = await sequelize.query(`
-      SELECT 
-        date,
-        subject,
-        status,
-        type,
-        semester
-      FROM attendance 
-      WHERE student_id = :studentId AND academic_year = '2025/2026'
-      ORDER BY date DESC
-    `, {
-      replacements: { studentId: req.user.userId }
+    const rows = await Absence.findAll({
+      where: { student_id: req.user.id },
+      include: [{ model: Module, as: 'module', attributes: ['id', 'code', 'name'] }],
+      order: [['date', 'DESC']]
     });
 
-    // If no attendance found, insert sample data
-    if (attendance.length === 0) {
-      await insertSampleAttendance(req.user.userId);
+    const attendance = rows.map((absence) => ({
+      id: absence.id,
+      date: absence.date,
+      subject: absence.module ? absence.module.name : null,
+      subject_code: absence.module ? absence.module.code : null,
+      status: 'Absent',
+      absence_status: absence.status,
+      reason: absence.reason,
+      type: 'Course',
+      semester: null,
+      academic_year: ACADEMIC_YEAR
+    }));
 
-      // Fetch again after inserting
-      const [newAttendance] = await sequelize.query(`
-        SELECT 
-          date,
-          subject,
-          status,
-          type,
-          semester
-        FROM attendance 
-        WHERE student_id = :studentId AND academic_year = '2025/2026'
-        ORDER BY date DESC
-      `, {
-        replacements: { studentId: req.user.userId }
-      });
-
-      res.json({
-        success: true,
-        data: { attendance: newAttendance }
-      });
-    } else {
-      res.json({
-        success: true,
-        data: { attendance }
-      });
-    }
+    return res.json({ success: true, data: { attendance } });
   } catch (error) {
-    console.error('Error fetching attendance:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error',
-      error: error.message
-    });
+    console.error('Dashboard attendance error:', error);
+    return res.status(500).json({ success: false, message: 'Server error fetching attendance.' });
   }
 });
 
-// Get student's schedule
-router.get('/schedule', authenticateToken, async (req, res) => {
+// GET /api/dashboard/schedule
+router.get('/schedule', async (req, res) => {
   try {
-    const [schedule] = await sequelize.query(`
-      SELECT 
-        day,
-        time_slot,
-        subject,
-        subject_code,
-        professor,
-        room,
-        semester
-      FROM schedule 
-      WHERE academic_year = '2025/2026'
-      ORDER BY 
-        FIELD(day, 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'),
-        time_slot
-    `);
-
-    // If no schedule found, insert sample data
-    if (schedule.length === 0) {
-      await insertSampleSchedule();
-
-      // Fetch again after inserting
-      const [newSchedule] = await sequelize.query(`
-        SELECT 
-          day,
-          time_slot,
-          subject,
-          subject_code,
-          professor,
-          room,
-          semester
-        FROM schedule 
-        WHERE academic_year = '2025/2026'
-        ORDER BY 
-          FIELD(day, 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'),
-          time_slot
-      `);
-
-      res.json({
-        success: true,
-        data: { schedule: newSchedule }
-      });
-    } else {
-      res.json({
-        success: true,
-        data: { schedule }
-      });
-    }
-  } catch (error) {
-    console.error('Error fetching schedule:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error',
-      error: error.message
+    const rows = await Schedule.findAll({
+      include: [
+        { model: Module, as: 'module', attributes: ['id', 'code', 'name'] },
+        { model: User, as: 'professor', attributes: ['id', 'full_name'] }
+      ]
     });
+
+    const schedule = rows
+      .sort((a, b) => (DAY_ORDER.indexOf(a.day) - DAY_ORDER.indexOf(b.day))
+        || String(a.start_time).localeCompare(String(b.start_time)))
+      .map((entry) => ({
+        id: entry.id,
+        day: DAY_FR[entry.day] || entry.day,
+        day_en: entry.day,
+        time_slot: `${String(entry.start_time).slice(0, 5)}-${String(entry.end_time).slice(0, 5)}`,
+        start_time: entry.start_time,
+        end_time: entry.end_time,
+        subject: entry.module ? entry.module.name : null,
+        subject_code: entry.module ? entry.module.code : null,
+        professor: entry.professor ? entry.professor.full_name : null,
+        room: entry.room,
+        semester: null,
+        academic_year: ACADEMIC_YEAR
+      }));
+
+    return res.json({ success: true, data: { schedule } });
+  } catch (error) {
+    console.error('Dashboard schedule error:', error);
+    return res.status(500).json({ success: false, message: 'Server error fetching schedule.' });
   }
 });
-
-// Helper function to insert sample grades for IIR student
-async function insertSampleGrades(studentId) {
-  const sampleGrades = [
-    // S1 - IIR 3rd Year Real Modules
-    { module_name: 'Java Entreprise Edition', module_code: 'JEE301', control_1: 15, control_2: 16, exam: 17, coefficient: 3, semester: 'S1' },
-    { module_name: 'Python pour l\'IA', module_code: 'PYA301', control_1: 14, control_2: 15, exam: 16, coefficient: 3, semester: 'S1' },
-    { module_name: 'Réseaux et Sécurité', module_code: 'RSE301', control_1: 13, control_2: 14, exam: 15, coefficient: 3, semester: 'S1' },
-    { module_name: 'Gestion de Projet', module_code: 'GPR301', control_1: 16, control_2: 15, exam: 16, coefficient: 2, semester: 'S1' },
-    { module_name: 'Anglais Technique', module_code: 'ANG301', control_1: 15, control_2: 16, exam: 17, coefficient: 1, semester: 'S1' },
-    // S2 - IIR 3rd Year Real Modules
-    { module_name: 'Machine Learning', module_code: 'MLN302', control_1: 16, control_2: 15, exam: 17, coefficient: 3, semester: 'S2' },
-    { module_name: 'Cloud et DevOps', module_code: 'CLO302', control_1: 14, control_2: 15, exam: 16, coefficient: 3, semester: 'S2' },
-    { module_name: 'Big Data Analytics', module_code: 'BDA302', control_1: 15, control_2: 14, exam: 15, coefficient: 3, semester: 'S2' },
-    { module_name: 'Sécurité Avancée', module_code: 'SEC302', control_1: 13, control_2: 14, exam: 15, coefficient: 2, semester: 'S2' },
-    { module_name: 'Entrepreneuriat', module_code: 'ENT302', control_1: 16, control_2: 17, exam: 18, coefficient: 1, semester: 'S2' }
-  ];
-
-  for (const grade of sampleGrades) {
-    const average = ((grade.control_1 + grade.control_2 + (grade.exam * 2)) / 4).toFixed(2);
-    await sequelize.query(`
-      INSERT INTO grades (student_id, module_name, module_code, control_1, control_2, exam, average, coefficient, semester, academic_year)
-      VALUES (:studentId, :module_name, :module_code, :control_1, :control_2, :exam, :average, :coefficient, :semester, '2025/2026')
-    `, {
-      replacements: {
-        studentId,
-        module_name: grade.module_name,
-        module_code: grade.module_code,
-        control_1: grade.control_1,
-        control_2: grade.control_2,
-        exam: grade.exam,
-        average,
-        coefficient: grade.coefficient,
-        semester: grade.semester
-      }
-    });
-  }
-}
-
-// Helper function to insert sample attendance
-async function insertSampleAttendance(studentId) {
-  const sampleAttendance = [
-    { date: '2025-01-15', subject: 'Algorithmique Avancée', status: 'Present', type: 'Course', semester: 'S1' },
-    { date: '2025-01-18', subject: 'Base de Données', status: 'Late', type: 'Course', semester: 'S1' },
-    { date: '2025-01-22', subject: 'Réseaux Informatiques', status: 'Absent', type: 'Course', semester: 'S1' },
-    { date: '2025-01-25', subject: 'Développement Web', status: 'Present', type: 'TD', semester: 'S1' },
-    { date: '2025-02-01', subject: 'Mathématiques Appliquées', status: 'Present', type: 'Exam', semester: 'S1' },
-    { date: '2025-02-15', subject: 'Intelligence Artificielle', status: 'Present', type: 'Course', semester: 'S2' },
-    { date: '2025-02-18', subject: 'Sécurité Informatique', status: 'Late', type: 'Course', semester: 'S2' },
-    { date: '2025-02-22', subject: 'Cloud Computing', status: 'Present', type: 'TP', semester: 'S2' },
-    { date: '2025-02-25', subject: 'Machine Learning', status: 'Present', type: 'Course', semester: 'S2' },
-    { date: '2025-03-01', subject: 'Gestion de Projet', status: 'Present', type: 'TD', semester: 'S2' }
-  ];
-
-  for (const attendance of sampleAttendance) {
-    await sequelize.query(`
-      INSERT INTO attendance (student_id, date, subject, status, type, semester, academic_year)
-      VALUES (:studentId, :date, :subject, :status, :type, :semester, '2025/2026')
-    `, {
-      replacements: {
-        studentId,
-        date: attendance.date,
-        subject: attendance.subject,
-        status: attendance.status,
-        type: attendance.type,
-        semester: attendance.semester
-      }
-    });
-  }
-}
-
-// Helper function to insert sample schedule
-async function insertSampleSchedule() {
-  const sampleSchedule = [
-    // Lundi - IIR Schedule
-    { day: 'Lundi', time_slot: '08:30-10:00', subject: 'Java Entreprise Edition', subject_code: 'JEE301', professor: 'Prof. Alami', room: 'A101', semester: 'S1' },
-    { day: 'Lundi', time_slot: '10:15-11:45', subject: 'Python pour l\'IA', subject_code: 'PYA301', professor: 'Prof. Karim', room: 'B205', semester: 'S1' },
-    { day: 'Lundi', time_slot: '14:00-15:30', subject: 'Machine Learning', subject_code: 'MLN302', professor: 'Prof. Ahmed', room: 'C301', semester: 'S2' },
-    // Mardi
-    { day: 'Mardi', time_slot: '08:30-10:00', subject: 'Réseaux Informatiques', subject_code: 'RES301', professor: 'Prof. Youssef', room: 'A102', semester: 'S1' },
-    { day: 'Mardi', time_slot: '10:15-11:45', subject: 'Sécurité Informatique', subject_code: 'SEC302', professor: 'Prof. Sara', room: 'B206', semester: 'S2' },
-    { day: 'Mardi', time_slot: '14:00-15:30', subject: 'Développement Web', subject_code: 'WEB301', professor: 'Prof. Omar', room: 'C302', semester: 'S1' },
-    // Mercredi
-    { day: 'Mercredi', time_slot: '08:30-10:00', subject: 'Cloud Computing', subject_code: 'CLD302', professor: 'Prof. Fatima', room: 'A103', semester: 'S2' },
-    { day: 'Mercredi', time_slot: '10:15-11:45', subject: 'Mathématiques Appliquées', subject_code: 'MAT301', professor: 'Prof. Hassan', room: 'B207', semester: 'S1' },
-    { day: 'Mercredi', time_slot: '14:00-15:30', subject: 'Machine Learning', subject_code: 'MLN302', professor: 'Prof. Nadia', room: 'C303', semester: 'S2' },
-    // Jeudi
-    { day: 'Jeudi', time_slot: '08:30-10:00', subject: 'Algorithmique Avancée', subject_code: 'AAV301', professor: 'Prof. Alami', room: 'A104', semester: 'S1' },
-    { day: 'Jeudi', time_slot: '10:15-11:45', subject: 'Cloud Computing', subject_code: 'CLD302', professor: 'Prof. Fatima', room: 'B208', semester: 'S2' },
-    { day: 'Jeudi', time_slot: '14:00-15:30', subject: 'Base de Données', subject_code: 'BDD301', professor: 'Prof. Karim', room: 'C304', semester: 'S1' },
-    // Vendredi
-    { day: 'Vendredi', time_slot: '08:30-10:00', subject: 'Sécurité Informatique', subject_code: 'SEC302', professor: 'Prof. Sara', room: 'A105', semester: 'S2' },
-    { day: 'Vendredi', time_slot: '10:15-11:45', subject: 'Machine Learning', subject_code: 'MLN302', professor: 'Prof. Nadia', room: 'B209', semester: 'S2' },
-    { day: 'Vendredi', time_slot: '14:00-15:30', subject: 'Gestion de Projet', subject_code: 'GPR302', professor: 'Prof. Khalid', room: 'C305', semester: 'S2' }
-  ];
-
-  for (const schedule of sampleSchedule) {
-    await sequelize.query(`
-      INSERT INTO schedule (day, time_slot, subject, subject_code, professor, room, semester, academic_year)
-      VALUES (:day, :time_slot, :subject, :subject_code, :professor, :room, :semester, '2025/2026')
-    `, {
-      replacements: {
-        day: schedule.day,
-        time_slot: schedule.time_slot,
-        subject: schedule.subject,
-        subject_code: schedule.subject_code,
-        professor: schedule.professor,
-        room: schedule.room,
-        semester: schedule.semester
-      }
-    });
-  }
-}
 
 module.exports = router;
