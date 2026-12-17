@@ -30,9 +30,9 @@ avec un espace séparé par rôle.
 | --- | --- |
 | <img src="docs/screenshots/08-assistant-ia.png" alt="Assistant IA" width="430"> | <img src="docs/screenshots/09-attestation-gpa.png" alt="Attestation & GPA" width="430"> |
 
-| **Calendrier interactif** |
-| --- |
-| <img src="docs/screenshots/10-calendrier.png" alt="Calendrier interactif" width="430"> |
+| **Calendrier interactif** | |
+| --- | --- |
+| <img src="docs/screenshots/10-calendrier.png" alt="Calendrier interactif" width="430"> | |
 
 
 ## Identité visuelle
